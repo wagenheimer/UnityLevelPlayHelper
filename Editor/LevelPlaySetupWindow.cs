@@ -15,7 +15,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
         LevelPlayDashboardView dashboardView;
 
-        [MenuItem(MenuPath, priority = 100)]
+        [MenuItem(MenuPath, priority = 23)]
         internal static void Open()
         {
             var window = GetWindow<LevelPlaySetupWindow>();
