@@ -733,6 +733,9 @@ namespace Wagenheimer.LevelPlayHelper
             if (isSdkInitialized || initState == SdkInitState.Initializing || waitingForInitializationGate)
                 return;
 
+            // com.wagenheimer.tracking installed: it owns ATT, the SDK waits for its answer.
+            TrackingPackageBridge.InstallGate();
+
             if (InitializationGate != null && !InitializationGate())
             {
                 waitingForInitializationGate = true;
@@ -822,6 +825,13 @@ namespace Wagenheimer.LevelPlayHelper
         {
 #if UNITY_IOS && !UNITY_EDITOR
             trackingState = ReadTrackingState();
+
+            if (TrackingPackageBridge.OwnsAtt)
+            {
+                LogAd(AdLogLevel.Info, "ATT is owned by com.wagenheimer.tracking (already resolved before init) - the helper does not request it.");
+                NotifyTrackingCompleted();
+                yield break;
+            }
 
             if (!trackingConfig.requestAuthorization)
             {

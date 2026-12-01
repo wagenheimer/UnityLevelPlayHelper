@@ -274,11 +274,17 @@ LevelPlayHelper.OnAdClosed += format =>
 
 ### Waiting for an external consent owner
 
-When another package owns the ATT request (for example `com.wagenheimer.tracking`), set
-`TrackingConfig.requestAuthorization` to **false** and give the helper a gate before it is created:
+**With `com.wagenheimer.tracking` installed this is automatic** (`TrackingPackageBridge`, detected by an
+asmdef versionDefine): the tracking package becomes the single ATT owner, the helper never sends its own
+request (its `requestAuthorization` flag is ignored), its build processor no longer writes
+`NSUserTrackingUsageDescription` (the tracking package writes it only into the profiles that declare
+tracking), and `LevelPlay.Init()` waits for `TrackingConsent.IsResolved`. No project code is needed.
+
+For any other consent owner, set `TrackingConfig.requestAuthorization` to **false** and give the helper
+a gate before it is created:
 
 ```csharp
-LevelPlayHelper.InitializationGate = () => !TrackingConsent.IsRequired || TrackingConsent.IsResolved;
+LevelPlayHelper.InitializationGate = () => myConsentOwner.IsResolved;
 ```
 
 `Initialize()` (including the automatic call from `Start`) waits for the gate (60s by default,

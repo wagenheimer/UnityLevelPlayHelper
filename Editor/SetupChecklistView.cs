@@ -646,6 +646,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             CheckSdkVersion();
             CheckNetworkAdapters();
             CheckLegacyFolders();
+            CheckAdvertisementLegacy();
             CheckMavenCentral();
             CheckAutoInitConflict();
             CheckDeveloperFlags();
@@ -932,6 +933,50 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 "https://docs.unity.com/en-us/grow/levelplay/sdk/unity/unity-sdk-installation");
             foreach (var adapter in adapters)
                 item.Facts.Add(adapter);
+        }
+
+        /// <summary>
+        /// com.unity.ads ("Advertisement Legacy") next to Ads Mediation: Unity Ads demand already comes through
+        /// LevelPlay's UnityAds adapter, so the legacy package ships a second Unity Ads SDK (duplicate classes on
+        /// Android, double init, two consent paths). The calls have to move to LevelPlayHelper first.
+        /// </summary>
+        void CheckAdvertisementLegacy()
+        {
+#if LEVELPLAYHELPER_HAS_UNITY_ADS_LEGACY
+            var users = new List<string>();
+            try
+            {
+                foreach (var file in Directory.GetFiles("Assets", "*.cs", SearchOption.AllDirectories))
+                {
+                    var text = File.ReadAllText(file);
+                    if (text.IndexOf("UnityEngine.Advertisements", StringComparison.Ordinal) >= 0 ||
+                        text.IndexOf("Advertisement.Initialize", StringComparison.Ordinal) >= 0)
+                        users.Add(file.Replace('\\', '/'));
+                }
+            }
+            catch (Exception e)
+            {
+                users.Add("(scan failed: " + e.Message + ")");
+            }
+
+            var item = Add(CheckStatus.Warning, "No Advertisement Legacy package (com.unity.ads)",
+                "com.unity.ads is installed next to Ads Mediation. LevelPlay already serves Unity Ads through its UnityAds adapter, " +
+                "so this ships a second Unity Ads SDK (duplicate classes on Android, two inits, consent applied twice). " +
+                (users.Count > 0
+                    ? "Move the calls below to LevelPlayHelper (ShowRewardedAd/ShowInterstitial), then remove com.unity.ads."
+                    : "No script uses it any more: remove com.unity.ads from Packages/manifest.json."));
+            foreach (var user in users.Take(15))
+                item.Facts.Add("uses Unity Ads directly: " + user);
+            if (users.Count == 0)
+                Fix(item, "Remove com.unity.ads", () =>
+                {
+                    UnityEditor.PackageManager.Client.Remove("com.unity.ads");
+                    Debug.Log("[LevelPlayHelper] Removing com.unity.ads (Advertisement Legacy).");
+                });
+#else
+            Add(CheckStatus.Pass, "No Advertisement Legacy package (com.unity.ads)",
+                "Unity Ads demand comes only through LevelPlay's UnityAds adapter.");
+#endif
         }
 
         void CheckLegacyFolders()
@@ -1584,8 +1629,20 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             if (!report.HasAccountData)
             {
+                if (!LevelPlayApiCredentials.HasCredentials)
+                {
+                    var api = Add(CheckStatus.Warning, "Dashboard cross-check",
+                        "LevelPlay API access is not set up on this machine, so the App Key and Ad Unit IDs cannot be checked " +
+                        "against the account (a wrong ID only shows up on device as \"invalid ad unit\"). In the LevelPlay platform " +
+                        "open My Account > API, copy the Secret Key and the Refresh Token, paste them in LevelPlay Manager > Cloud (API) " +
+                        "and press Verify configuration. They are stored in EditorPrefs only, never in the project.",
+                        "https://platform.ironsrc.com/");
+                    api.Facts.Add("API credentials: none on this machine");
+                    return;
+                }
+
                 Add(CheckStatus.Info, "Dashboard cross-check",
-                    "Not verified against the dashboard yet. Open LevelPlay Manager > Cloud (API) and press Verify configuration, then refresh here.",
+                    "API credentials are set but nothing was fetched yet. Open LevelPlay Manager > Cloud (API) and press Verify configuration, then refresh here.",
                     null);
                 return;
             }
@@ -1706,6 +1763,23 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             var config = helper.TrackingConfig;
             var enabled = config == null || config.requestAuthorization;
 
+            if (TrackingPackageBridge.OwnsAtt)
+            {
+                // Info, not Warning: the runtime ignores the flag, but turning it off keeps the inspector honest
+                // and the tracking package's own checker green.
+                var owned = Add(enabled ? CheckStatus.Info : CheckStatus.Pass, "App Tracking Transparency owned by com.wagenheimer.tracking",
+                    "The tracking package is installed, so it is the single ATT owner: it asks after the first scene, " +
+                    "writes the purpose string only into the builds that declare tracking (the free profile), and the helper " +
+                    "waits for its answer before LevelPlay.Init() automatically (InitializationGate). No project code needed." +
+                    (enabled ? " The helper's requestAuthorization flag is still on; it is ignored, turn it off to match." : string.Empty),
+                    "https://docs.unity.com/en-us/grow/levelplay/sdk/unity/regulation-advanced-settings");
+                owned.Facts.Add("helper requestAuthorization: " + enabled + " (ignored)");
+                owned.Facts.Add("gate: TrackingConsent.IsResolved before LevelPlay.Init()");
+                if (enabled)
+                    Fix(owned, "Turn helper ATT off", () => SetHelperBool("trackingConfig.requestAuthorization", false));
+                return;
+            }
+
             Add(enabled ? CheckStatus.Pass : CheckStatus.Warning, "App Tracking Transparency built into LevelPlayHelper",
                 enabled
                     ? "The helper resolves ATT before LevelPlay.Init(), so the SDK can read the advertising identifier when the player allows it. If you show a pre-prompt, assign LevelPlayHelper.PreTrackingPrompt before init and keep a single Continue/Next action."
@@ -1730,6 +1804,14 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             var config = helper.TrackingConfig;
             var enabled = config == null || config.requestAuthorization;
             var description = config != null ? config.usageDescription : new TrackingConfiguration().usageDescription;
+
+            if (TrackingPackageBridge.OwnsAtt)
+            {
+                Add(CheckStatus.Pass, "NSUserTrackingUsageDescription in Info.plist",
+                    "Written by com.wagenheimer.tracking per build profile (its Tracking checker shows which profile declares it). " +
+                    "The helper's build processor stays out so the paid build does not get the key back.");
+                return;
+            }
 
             if (!enabled)
             {
@@ -2028,6 +2110,17 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             sb.AppendLine("Fix the LevelPlay integration problems found by the setup checklist in this Unity project.");
             sb.AppendLine("Context: " + ProjectLabel() + ".");
             sb.AppendLine("Work through the items one at a time, keep each change minimal, and re-run Tools > Wagenheimer > Level Play Helper > Setup Checklist after each fix.");
+            sb.AppendLine("Rules:");
+            sb.AppendLine("- Read the project before changing it (Packages/packages-lock.json, the LevelPlayHelper prefab, the scripts named in the evidence). If the levelplay-unity-integration skill is available, follow it.");
+            sb.AppendLine("- Dashboard data: do not ask for App Keys or Ad Unit IDs. The Editor class Wagenheimer.LevelPlayHelper.Editor.LevelPlayApiClient " +
+                          "(GetApplicationsAsync, GetAdUnitsAsync, GetInstancesAsync) reads the LevelPlay account with the credentials already in EditorPrefs " +
+                          (LevelPlayApiCredentials.HasCredentials ? "(present on this machine)" : "(missing: ask the user to paste Secret Key + Refresh Token in LevelPlay Manager > Cloud (API))") +
+                          ". Reading is fine; ask the user before creating or changing apps, ad units or instances in the account.");
+            sb.AppendLine(TrackingPackageBridge.OwnsAtt
+                ? "- ATT: com.wagenheimer.tracking owns App Tracking Transparency and the Info.plist purpose string; the helper waits for it automatically. Do not add ATT code or a second purpose-string writer."
+                : "- ATT: LevelPlayHelper requests it before LevelPlay.Init(); do not add a second request.");
+            sb.AppendLine("- Never commit production keys to a public repository; legal choices (GDPR/CCPA/COPPA) stay with the user.");
+            sb.AppendLine("- Finish with: what you changed (files), what the checklist shows now, and what still needs a device test.");
             sb.AppendLine();
 
             for (var i = 0; i < pending.Count; i++)
@@ -2213,6 +2306,20 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 Fix(item, "Enable automation", () => SetNetworkBool("AddNetworksSkadnetworkID", true));
 
             // ---------------- AI prompts (real credentials, code changes, legal or layout decisions)
+
+            Prompt("No Advertisement Legacy package",
+                "Migrate every Unity Ads call listed in the evidence (UnityEngine.Advertisements: Advertisement.Initialize/Load/Show, " +
+                "IUnityAds* listeners) to LevelPlayHelper: rewarded -> LevelPlayHelper.Instance.ShowRewardedAd(onReward) gated on " +
+                "IsRewardedAdReady(), interstitial -> ShowInterstitial() gated on IsInterstitialReady(), keep the reward granted only from the reward callback, " +
+                "and delete the old init/consent code (LevelPlayHelper and the tracking package own init, consent and ATT). " +
+                "Then remove com.unity.ads from Packages/manifest.json (keep com.unity.ads.ios-support), re-run Ads Mediation > " +
+                "Network Manager so the UnityAds adapter is installed, resolve Android dependencies, and confirm the project compiles.");
+
+            Prompt("Consent gate not found",
+                "Ask the user whether the game ships to the EEA/UK (GDPR). If yes: add the ConsentGate component to the same prefab as " +
+                "LevelPlayHelper, set its privacy-policy/terms URLs and check that its dialog has the game's languages; the gate keeps " +
+                "LevelPlay.Init() waiting until the player answers. If no: turn off enableGDPRConsent on LevelPlayHelper instead. " +
+                "Do not decide the legal question yourself.");
 
             Prompt("App Key set",
                 "Get the App Key for this app from the LevelPlay dashboard (Apps, select the app, copy the alphanumeric key under the app title) and set androidAppKey and iosAppKey on the LevelPlayHelper instance. Treat keys as secrets: never commit production keys to a public repository.");
@@ -2401,29 +2508,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
         void CreateHelperPrefab()
         {
-            const string resources = "Assets/Resources";
-            const string folder = resources + "/Monetization";
-            const string path = folder + "/LevelPlayHelper.prefab";
-
-            if (File.Exists(path))
-            {
-                Debug.Log($"[LevelPlayHelper] {path} already exists.");
-                RunChecks();
-                return;
-            }
-
-            if (!AssetDatabase.IsValidFolder(resources))
-                AssetDatabase.CreateFolder("Assets", "Resources");
-            if (!AssetDatabase.IsValidFolder(folder))
-                AssetDatabase.CreateFolder(resources, "Monetization");
-
-            var go = new GameObject("LevelPlayHelper");
-            go.AddComponent<LevelPlayHelper>();
-            PrefabUtility.SaveAsPrefabAsset(go, path);
-            UnityEngine.Object.DestroyImmediate(go);
-            AssetDatabase.Refresh();
-
-            Debug.Log($"[LevelPlayHelper] Created {path}. Fill in the App Key and the Ad Unit IDs there; it stays reachable at runtime because it lives under a Resources folder.");
+            LevelPlayHelperLocator.CreateOrRepairPrefab();
             RunChecks();
         }
 

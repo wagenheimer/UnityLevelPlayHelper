@@ -54,9 +54,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         {
             body.Clear();
 
-            if (helper == null || serializedObject == null)
+            if (!LevelPlayHelperLocator.Resolve(ref helper, ref serializedObject))
             {
-                body.Add(LevelPlayUIStyle.CreateCallout("No LevelPlayHelper found. Please configure on prefab.", "fail"));
+                body.Add(LevelPlayUIStyle.CreateMissingHelperCallout(Reload));
                 return;
             }
 

@@ -71,6 +71,34 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             return box;
         }
 
+        /// <summary>
+        /// "No helper" callout with the fix next to it: creates (or repairs) the Resources prefab and
+        /// calls <paramref name="onFixed"/> so the panel re-resolves instead of keeping the stale error.
+        /// </summary>
+        public static VisualElement CreateMissingHelperCallout(System.Action onFixed)
+        {
+            var box = CreateCallout(
+                "No LevelPlayHelper component found in any prefab. The runtime loads it from " +
+                LevelPlayHelperLocator.DefaultPrefabPath + ". Create it here (an existing prefab at that path " +
+                "without the component gets the component added).",
+                "fail");
+
+            var create = new Button(() =>
+            {
+                LevelPlayHelperLocator.CreateOrRepairPrefab();
+                onFixed?.Invoke();
+            }) { text = "Create helper prefab" };
+            var retry = new Button(() => onFixed?.Invoke()) { text = "Search again" };
+
+            var row = new VisualElement();
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.marginTop = 6;
+            row.Add(create);
+            row.Add(retry);
+            box.Add(row);
+            return box;
+        }
+
         public static Label CreateBadge(string text, string type = "ok")
         {
             var badge = new Label(text);

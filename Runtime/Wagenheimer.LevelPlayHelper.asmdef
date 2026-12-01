@@ -3,7 +3,8 @@
     "rootNamespace": "Wagenheimer.LevelPlayHelper",
     "references": [
         "Unity.LevelPlay",
-        "Unity.Advertisement.IosSupport"
+        "Unity.Advertisement.IosSupport",
+        "Wagenheimer.Tracking"
     ],
     "includePlatforms": [],
     "excludePlatforms": [
@@ -16,6 +17,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.wagenheimer.tracking",
+            "expression": "0.5.0",
+            "define": "WAGENHEIMER_TRACKING_PACKAGE"
+        }
+    ],
     "noEngineReferences": false
 }

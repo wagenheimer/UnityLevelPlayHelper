@@ -20,6 +20,11 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             if (target != BuildTarget.iOS)
                 return;
 
+            // The tracking package writes (or strips) the purpose string per build profile; a second
+            // writer here would put it back into the paid build.
+            if (TrackingPackageBridge.OwnsAtt)
+                return;
+
             var helper = LevelPlayHelperLocator.FindPreferred();
             if (helper == null)
                 return;

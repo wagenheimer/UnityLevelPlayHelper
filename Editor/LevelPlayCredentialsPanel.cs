@@ -78,12 +78,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             body.Clear();
             validatorCallbacks.Clear();
 
-            if (helper == null || serializedObject == null)
+            if (!LevelPlayHelperLocator.Resolve(ref helper, ref serializedObject))
             {
-                body.Add(LevelPlayUIStyle.CreateCallout(
-                    "No LevelPlayHelper component found. Create or select the prefab " +
-                    "(Assets/Resources/Monetization/LevelPlayHelper.prefab) to configure credentials.",
-                    "fail"));
+                body.Add(LevelPlayUIStyle.CreateMissingHelperCallout(Reload));
                 return;
             }
 
