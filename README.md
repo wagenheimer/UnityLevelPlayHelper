@@ -340,6 +340,32 @@ LevelPlay Manager's **Overview** tab finds the gate in your prefabs/scenes and
 reports every required language that is missing or has an empty title, body, accept or
 decline string.
 
+#### One-click setup
+
+GDPR consent is on by default, so **Overview > Privacy & consent** flags a helper that has
+no gate and offers **Add consent gate** (a helper created with **Create prefab** gets one
+automatically). That button:
+
+- adds `ConsentGate` next to `LevelPlayHelper` (inside the prefab, or on the scene object);
+- creates `Assets/LevelPlay/Resources/ConsentLocalization.asset` for the languages the game
+  already ships (read from I2 Localization sources or Unity Localization locales; English
+  when neither is used), filled from built-in translations: en, pt-BR, es, fr, de, it, nl,
+  pl, tr, ru, ko, ja, zh-Hans, zh-Hant;
+- copies the privacy-policy and terms links the game's own scripts already open;
+- assigns a project font to Korean, Japanese or Chinese entries when one is found by file
+  name (for example `NotoSansKR`).
+
+Whatever it cannot settle stays on the checklist with its own fix button: missing links,
+languages without a built-in translation (**Fill translations** never overwrites text you
+wrote), fonts, and **Players can change their consent**, which passes when game code
+reopens the dialog (`ConsentGate.Instance.ShowDialog()` from a privacy/settings button).
+Whether GDPR applies to your game is a legal question: if it does not, turn
+`enableGDPRConsent` off instead of adding the gate. Review the built-in texts with your
+own legal and localization team before shipping.
+
+From an editor script or an AI agent, the same setup is
+`Wagenheimer.LevelPlayHelper.Editor.ConsentSetup.AddGate(helper)`.
+
 ---
 
 ## Fallback Behavior (Rewarded Ads)

@@ -2320,8 +2320,11 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 "Network Manager so the UnityAds adapter is installed, resolve Android dependencies, and confirm the project compiles.");
 
             Prompt("Consent gate not found",
-                "Ask the user whether the game ships to the EEA/UK (GDPR). If yes: add the ConsentGate component to the same prefab as " +
-                "LevelPlayHelper, set its privacy-policy/terms URLs and check that its dialog has the game's languages; the gate keeps " +
+                "Ask the user whether the game ships to the EEA/UK (GDPR). If yes: press \"Add consent gate\" on this item (or call " +
+                "Wagenheimer.LevelPlayHelper.Editor.ConsentSetup.AddGate on the helper): it adds the ConsentGate next to LevelPlayHelper, " +
+                "creates a ConsentLocalization translated for the languages in the evidence, and copies the privacy/terms links the game " +
+                "code already opens. Then re-run the checklist and fix what is left (links not found, languages with no built-in " +
+                "translation, fonts for Korean/Japanese/Chinese, a privacy button that reopens the dialog). The gate keeps " +
                 "LevelPlay.Init() waiting until the player answers. If no: turn off enableGDPRConsent on LevelPlayHelper instead. " +
                 "Do not decide the legal question yourself.");
 

@@ -86,6 +86,11 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             var helper = prefab != null ? prefab.GetComponentInChildren<LevelPlayHelper>(true) : null;
             if (helper != null)
             {
+                // GDPR consent is on by default, and it is only valid when the SDK waits for the
+                // player's answer: a new helper gets a translated consent gate right away.
+                if (IsGdprEnabled(helper) && prefab.GetComponentInChildren<ConsentGate>(true) == null)
+                    ConsentSetup.AddGate(helper);
+
                 Selection.activeObject = prefab;
                 EditorGUIUtility.PingObject(prefab);
             }
@@ -127,6 +132,12 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             }
 
             return best;
+        }
+
+        static bool IsGdprEnabled(LevelPlayHelper helper)
+        {
+            var gdpr = new SerializedObject(helper).FindProperty("consentConfig.enableGDPRConsent");
+            return gdpr == null || gdpr.boolValue;
         }
 
         static bool IsResources(string assetPath) =>
