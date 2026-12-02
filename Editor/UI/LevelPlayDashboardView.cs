@@ -1,67 +1,70 @@
+using System.Collections.Generic;
 using UnityEditor;
-using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace Wagenheimer.LevelPlayHelper.Editor
 {
     /// <summary>
-    /// Unified UI Toolkit dashboard component for LevelPlayHelper.
-    /// Shared directly between the Custom Inspector (LevelPlayHelperEditor)
-    /// and the standalone window (LevelPlaySetupWindow).
+    /// Unified UI Toolkit dashboard for LevelPlayHelper, shared by the custom Inspector
+    /// (LevelPlayHelperEditor) and the LevelPlay Manager window (LevelPlaySetupWindow).
+    ///
+    /// Tabs follow what the user does:
+    /// Overview (what is done / missing, next step) - Ad Units (game vs account IDs) -
+    /// Ads &amp; Privacy (pacing, consent, ATT) - Testing - Account (LevelPlay API connection and tools).
     /// </summary>
     internal sealed class LevelPlayDashboardView
     {
         public enum Tab
         {
-            Credentials,
-            Rules,
+            Overview,
+            AdUnits,
+            AdsAndPrivacy,
             Testing,
-            Diagnostics
+            Account
         }
+
+        static readonly (Tab tab, string title)[] TabTitles =
+        {
+            (Tab.Overview, "Overview"),
+            (Tab.AdUnits, "Ad Units"),
+            (Tab.AdsAndPrivacy, "Ads & Privacy"),
+            (Tab.Testing, "Testing"),
+            (Tab.Account, "LevelPlay Account"),
+        };
 
         public VisualElement Root { get; }
 
-        readonly bool isInspector;
         readonly SerializedObject serializedObject;
+        readonly VisualElement contentHost;
+        readonly Dictionary<Tab, Button> tabButtons = new Dictionary<Tab, Button>();
 
-        VisualElement tabBar;
-        VisualElement contentHost;
+        Tab currentTab;
 
-        Button credentialsTabBtn;
-        Button rulesTabBtn;
-        Button testingTabBtn;
-        Button diagnosticsTabBtn;
-
-        Tab currentTab = Tab.Credentials;
-
-        LevelPlayCredentialsPanel credentialsPanel;
+        SetupChecklistView overviewPanel;
+        LevelPlayCredentialsPanel adUnitsPanel;
         LevelPlayRulesPanel rulesPanel;
         LevelPlayTestingPanel testingPanel;
-        LevelPlayDiagnosticsPanel diagnosticsPanel;
+        LevelPlayCloudPanel accountPanel;
 
         public LevelPlayDashboardView(SerializedObject serialized = null, bool isInspector = false)
         {
-            this.isInspector = isInspector;
-            this.serializedObject = serialized;
+            serializedObject = serialized;
 
             Root = new VisualElement();
             Root.AddToClassList("lp-root");
             LevelPlayUIStyle.Apply(Root);
 
-            // Header
             var header = new LevelPlayHeaderView(isInspector, RefreshCurrent);
             Root.Add(header.Root);
 
-            // Tab Bar
-            tabBar = BuildTabBar();
-            Root.Add(tabBar);
+            Root.Add(BuildTabBar());
 
-            // Content
             contentHost = new VisualElement();
             contentHost.style.flexGrow = 1;
             Root.Add(contentHost);
 
-            ShowTab(Tab.Credentials);
+            // The Overview scans the whole project; the Inspector opens on the cheaper Ad Units tab.
+            ShowTab(isInspector ? Tab.AdUnits : Tab.Overview);
         }
 
         VisualElement BuildTabBar()
@@ -69,42 +72,48 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             var bar = new VisualElement();
             bar.AddToClassList("lp-tab-bar");
 
-            credentialsTabBtn = CreateTabBtn("Credentials", Tab.Credentials);
-            rulesTabBtn = CreateTabBtn("Rules & Privacy", Tab.Rules);
-            testingTabBtn = CreateTabBtn("Testing", Tab.Testing);
-            diagnosticsTabBtn = CreateTabBtn("Diagnostics", Tab.Diagnostics);
-
-            bar.Add(credentialsTabBtn);
-            bar.Add(rulesTabBtn);
-            bar.Add(testingTabBtn);
-            bar.Add(diagnosticsTabBtn);
+            foreach (var (tab, title) in TabTitles)
+            {
+                var target = tab;
+                var btn = new Button(() => ShowTab(target)) { text = title };
+                btn.AddToClassList("lp-tab-button");
+                tabButtons[tab] = btn;
+                bar.Add(btn);
+            }
 
             return bar;
-        }
-
-        Button CreateTabBtn(string title, Tab target)
-        {
-            var btn = new Button(() => ShowTab(target));
-            LevelPlayUIStyle.ApplyIconText(btn, title);
-            btn.AddToClassList("lp-tab-button");
-            return btn;
         }
 
         public void ShowTab(Tab target)
         {
             currentTab = target;
             contentHost.Clear();
-            HighlightTabs();
+
+            foreach (var pair in tabButtons)
+            {
+                if (pair.Key == currentTab) pair.Value.AddToClassList("lp-tab-button--active");
+                else pair.Value.RemoveFromClassList("lp-tab-button--active");
+            }
 
             switch (currentTab)
             {
-                case Tab.Credentials:
-                    credentialsPanel ??= new LevelPlayCredentialsPanel(serializedObject);
-                    credentialsPanel.Reload();
-                    contentHost.Add(credentialsPanel.Root);
+                case Tab.Overview:
+                    if (overviewPanel == null)
+                    {
+                        overviewPanel = new SetupChecklistView(ShowTab);
+                        overviewPanel.SummaryChanged += UpdateOverviewTabTitle;
+                    }
+                    overviewPanel.Refresh();
+                    contentHost.Add(overviewPanel.Root);
                     break;
 
-                case Tab.Rules:
+                case Tab.AdUnits:
+                    adUnitsPanel ??= new LevelPlayCredentialsPanel(serializedObject, ShowTab);
+                    adUnitsPanel.Reload();
+                    contentHost.Add(adUnitsPanel.Root);
+                    break;
+
+                case Tab.AdsAndPrivacy:
                     rulesPanel ??= new LevelPlayRulesPanel(serializedObject);
                     rulesPanel.Reload();
                     contentHost.Add(rulesPanel.Root);
@@ -116,39 +125,23 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                     contentHost.Add(testingPanel.Root);
                     break;
 
-                case Tab.Diagnostics:
-                    diagnosticsPanel ??= new LevelPlayDiagnosticsPanel();
-                    diagnosticsPanel.Refresh();
-                    contentHost.Add(diagnosticsPanel.Root);
+                case Tab.Account:
+                    accountPanel ??= new LevelPlayCloudPanel();
+                    contentHost.Add(accountPanel.Root);
                     break;
             }
         }
 
-        void HighlightTabs()
+        void UpdateOverviewTabTitle(int failures, int warnings)
         {
-            StyleTab(credentialsTabBtn, currentTab == Tab.Credentials);
-            StyleTab(rulesTabBtn, currentTab == Tab.Rules);
-            StyleTab(testingTabBtn, currentTab == Tab.Testing);
-            StyleTab(diagnosticsTabBtn, currentTab == Tab.Diagnostics);
+            if (!tabButtons.TryGetValue(Tab.Overview, out var btn)) return;
+
+            var open = failures + warnings;
+            btn.text = open > 0 ? $"Overview ({open})" : "Overview";
+            if (open > 0) btn.AddToClassList("lp-tab-button--attention");
+            else btn.RemoveFromClassList("lp-tab-button--attention");
         }
 
-        void StyleTab(Button btn, bool active)
-        {
-            if (btn == null) return;
-            if (active)
-            {
-                btn.AddToClassList("lp-tab-button--active");
-            }
-            else
-            {
-                btn.RemoveFromClassList("lp-tab-button--active");
-            }
-        }
-
-        public void RefreshCurrent()
-        {
-            ShowTab(currentTab);
-        }
+        public void RefreshCurrent() => ShowTab(currentTab);
     }
 }
-

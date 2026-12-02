@@ -5,7 +5,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 {
     /// <summary>
     /// Single source of truth for how a LevelPlay credential should look. Shared by the
-    /// LevelPlayHelper inspector and the Setup Checklist so both flag the same problems.
+    /// LevelPlayHelper inspector (Ad Units tab) and the Overview checklist so both flag the same problems.
     /// </summary>
     internal static class CredentialValidation
     {

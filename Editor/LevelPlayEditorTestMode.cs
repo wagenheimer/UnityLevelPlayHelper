@@ -266,7 +266,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             throw new BuildFailedException(
                 "[LevelPlayHelper] Editor test mode is ON, so the scripting defines " +
                 $"({string.Join(", ", LevelPlayEditorTestMode.EffectiveDefines)}) are applied to your Player Settings and would leak " +
-                "into this build. Turn it off in Tools > Wagenheimer > Level Play Helper > Setup Checklist (section 'Editor play mode') " +
+                "into this build. Turn it off in Tools > Wagenheimer > Level Play Helper > LevelPlay Manager > Testing (Editor mock ads)" +
                 "and build again - or uncheck 'Block builds while enabled' if you really want to build with them.");
         }
     }

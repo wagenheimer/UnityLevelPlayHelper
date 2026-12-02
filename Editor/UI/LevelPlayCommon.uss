@@ -304,6 +304,285 @@
     background-color: rgba(255, 255, 255, 0.06);
 }
 
+/* Tab count pill */
+.lp-tab-button--attention {
+    color: #ffb74d;
+}
+
+/* Account status bar (Ad Units tab) */
+.lp-account-bar {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    border-radius: 6px;
+    background-color: rgba(0, 0, 0, 0.18);
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.lp-account-bar-text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin-left: 8px;
+    margin-right: 6px;
+    font-size: 11px;
+    color: #cccccc;
+    white-space: normal;
+}
+
+.lp-account-bar .lp-action-btn {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+/* Game vs account mapping table */
+.lp-map-picker {
+    margin-bottom: 6px;
+}
+
+.lp-map-row {
+    flex-direction: row;
+    align-items: center;
+    padding: 3px 6px;
+    border-radius: 4px;
+    min-height: 24px;
+}
+
+.lp-map-row--header {
+    min-height: 16px;
+}
+
+.lp-map-row--header > Label {
+    font-size: 10px;
+    color: #8a8a8a;
+    -unity-font-style: bold;
+}
+
+.lp-map-row--mismatch {
+    background-color: rgba(245, 124, 0, 0.14);
+}
+
+.lp-map-name {
+    width: 120px;
+    flex-shrink: 0;
+    font-size: 11.5px;
+    color: #cccccc;
+}
+
+.lp-map-game {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 140px;
+}
+
+.lp-map-account {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 120px;
+    margin-left: 8px;
+    font-size: 11px;
+    color: #dddddd;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lp-map-account--missing {
+    color: #e57373;
+    -unity-font-style: italic;
+}
+
+.lp-map-action {
+    width: 52px;
+    flex-shrink: 0;
+    align-items: flex-end;
+}
+
+.lp-map-action .lp-action-btn {
+    margin: 0;
+    height: 20px;
+    padding: 0 8px;
+}
+
+.lp-map-match {
+    color: #81c784;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    width: 20px;
+}
+
+.lp-map-help {
+    font-size: 10px;
+    color: #9a9a9a;
+    margin-left: 126px;
+    margin-bottom: 2px;
+    white-space: normal;
+}
+
+.lp-foldout {
+    margin-top: 4px;
+    margin-bottom: 8px;
+}
+
+/* Overview (setup checklist) */
+.lp-summary {
+    padding: 12px 14px;
+    border-radius: 6px;
+    margin-bottom: 10px;
+    border-left-width: 4px;
+    background-color: rgba(0, 0, 0, 0.22);
+}
+
+.lp-summary--ok { border-left-color: #4caf50; }
+.lp-summary--warn { border-left-color: #ff9800; }
+.lp-summary--fail { border-left-color: #f44336; }
+
+.lp-summary-title {
+    font-size: 16px;
+    -unity-font-style: bold;
+    white-space: normal;
+}
+
+.lp-summary--ok .lp-summary-title { color: #81c784; }
+.lp-summary--warn .lp-summary-title { color: #ffb74d; }
+.lp-summary--fail .lp-summary-title { color: #e57373; }
+
+.lp-summary-text {
+    font-size: 11px;
+    color: #bbbbbb;
+    margin-top: 3px;
+    white-space: normal;
+}
+
+.lp-next-step {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.lp-next-step-label {
+    font-size: 10px;
+    color: #8a8a8a;
+    -unity-font-style: bold;
+    margin-right: 8px;
+}
+
+.lp-next-step-title {
+    flex-grow: 1;
+    flex-shrink: 1;
+    font-size: 12px;
+    color: #eeeeee;
+    -unity-font-style: bold;
+    white-space: normal;
+    margin-right: 8px;
+}
+
+.lp-section-title {
+    font-size: 12px;
+    -unity-font-style: bold;
+    color: #d0d0d0;
+    margin-top: 6px;
+    margin-bottom: 6px;
+}
+
+.lp-check-row {
+    flex-direction: row;
+    padding: 6px 8px;
+    margin-bottom: 3px;
+    border-radius: 3px;
+    border-left-width: 3px;
+    background-color: rgba(255, 255, 255, 0.035);
+}
+
+.lp-check-row--highlight {
+    background-color: rgba(3, 169, 244, 0.18);
+}
+
+.lp-check-glyph {
+    width: 18px;
+    font-size: 12px;
+    -unity-font-style: bold;
+}
+
+.lp-check-body {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.lp-check-area {
+    font-size: 9.5px;
+    color: #8a8a8a;
+    -unity-font-style: bold;
+    margin-bottom: 1px;
+}
+
+.lp-check-title {
+    font-size: 11.5px;
+    -unity-font-style: bold;
+    color: #dddddd;
+    white-space: normal;
+}
+
+.lp-check-detail {
+    font-size: 10.5px;
+    color: #a6a6a6;
+    white-space: normal;
+    margin-top: 2px;
+}
+
+.lp-check-fact {
+    font-size: 10px;
+    color: #9a9a9a;
+    white-space: normal;
+}
+
+.lp-check-links {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 3px;
+}
+
+.lp-link-btn {
+    height: 16px;
+    font-size: 9.5px;
+    padding: 0 6px;
+    margin: 0 4px 0 0;
+    border-width: 0;
+    background-color: rgba(255, 255, 255, 0.06);
+    color: #9ecbff;
+}
+
+.lp-check-actions {
+    flex-direction: column;
+    align-items: flex-end;
+    flex-shrink: 0;
+    margin-left: 6px;
+}
+
+.lp-check-actions .lp-action-btn {
+    height: 22px;
+    margin: 0 0 3px 0;
+}
+
+.lp-group {
+    margin-bottom: 6px;
+}
+
+.lp-group > Toggle {
+    margin-left: 0;
+}
+
+.lp-group-count {
+    font-size: 10px;
+    -unity-font-style: bold;
+    margin-left: 6px;
+}
+
 /* Step Item */
 .lp-step-item {
     font-size: 11px;

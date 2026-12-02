@@ -10,7 +10,6 @@ namespace Wagenheimer.LevelPlayHelper.Editor
     internal sealed class LevelPlayHeaderView
     {
         const string DashboardUrl = "https://platform.ironsrc.com/partners/next/";
-        const string AdUnitsUrl = "https://platform.ironsrc.com/partners/next/mediation/instances/";
         const string DocsUrl = "https://docs.unity.com/en-us/grow/levelplay/";
 
         public VisualElement Root { get; }
@@ -50,21 +49,24 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 actions.Add(openBtn);
             }
 
-            actions.Add(CreateToolbarBtn("Dashboard", () => Application.OpenURL(DashboardUrl)));
-            actions.Add(CreateToolbarBtn("Ad Units", () => Application.OpenURL(AdUnitsUrl)));
+            var dashboard = CreateToolbarBtn("LevelPlay website", () => Application.OpenURL(DashboardUrl));
+            dashboard.tooltip = "Open the LevelPlay dashboard (platform.ironsrc.com).";
+            actions.Add(dashboard);
             actions.Add(CreateToolbarBtn("Docs", () => Application.OpenURL(DocsUrl)));
 
             if (onRefresh != null)
             {
-                actions.Add(CreateToolbarBtn("Refresh", onRefresh));
+                var refresh = CreateToolbarBtn("Refresh", onRefresh);
+                refresh.tooltip = "Re-run the checks and reload this tab.";
+                actions.Add(refresh);
             }
 
             row.Add(actions);
             Root.Add(row);
 
             var sdk = GetSdkVersion();
-            var descText = (string.IsNullOrEmpty(sdk) ? "LevelPlay SDK not detected" : "LevelPlay SDK v" + sdk) +
-                           " • Configure ad units, compliance, simulation and validate all project prerequisites.";
+            var descText = (string.IsNullOrEmpty(sdk) ? "LevelPlay SDK not installed" : "LevelPlay SDK " + sdk) +
+                           "  ·  Start on Overview: it lists what is missing and the button that fixes it.";
 
             var subtitle = new Label(descText);
             subtitle.AddToClassList("lp-header-subtitle");

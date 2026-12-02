@@ -14,18 +14,15 @@ using UnityEngine.UIElements;
 namespace Wagenheimer.LevelPlayHelper.Editor
 {
     /// <summary>
-    /// UI Toolkit checklist that inspects the project and reports whether every step of the
-    /// LevelPlay integration is done. Checks follow the official LevelPlay Unity integration
-    /// workflow (package, native dependency resolution, credentials, initialization, privacy,
-    /// Android/iOS build prerequisites and the release validation list).
+    /// "Overview" tab of the LevelPlay Manager: inspects the project and reports whether every step of
+    /// the LevelPlay integration is done. Checks follow the official LevelPlay Unity integration workflow
+    /// (package, native dependency resolution, credentials, initialization, privacy, Android/iOS build
+    /// prerequisites and the release validation list).
     ///
-    /// Open via Tools > Wagenheimer > Level Play Helper > Setup Checklist... or from the
-    /// LevelPlayHelper inspector.
-    /// </summary>
-    /// <summary>
-    /// UI Toolkit view with the full LevelPlay setup checklist. A plain class (not an
-    /// <see cref="EditorWindow"/>) so it can be hosted inside <see cref="LevelPlaySetupWindow"/>
-    /// next to the other tabs. Re-run every check with <see cref="Refresh"/>.
+    /// Layout: one status summary with the next step as a primary button, then the open items
+    /// (failures first, then warnings) each with its fix, then every check grouped by area (collapsed).
+    /// A plain class (not an <see cref="EditorWindow"/>) hosted by <see cref="LevelPlayDashboardView"/>.
+    /// Re-run every check with <see cref="Refresh"/>.
     /// </summary>
     internal sealed partial class SetupChecklistView
     {
@@ -46,6 +43,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             public CheckStatus Status = CheckStatus.Info;
             public string Detail = "";
 
+            /// <summary>Title of the area (section) the check belongs to.</summary>
+            public string Area = "";
+
             /// <summary>Extra, per-check evidence (paths, detected values, versions).</summary>
             public readonly List<string> Facts = new List<string>();
 
@@ -62,12 +62,18 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             /// <summary>
             /// Ready-to-paste task for an AI coding agent, built from this check's own evidence.
-            /// Rendered as a "Copy prompt" button.
+            /// Rendered as a "Copy AI prompt" button.
             /// </summary>
             public string Prompt;
 
+            /// <summary>Optional jump to the Manager tab where the user fixes this by hand.</summary>
+            public string GoToLabel;
+            public LevelPlayDashboardView.Tab? GoToTab;
+
             /// <summary>Optional custom control rendered under the row (used by the Editor test mode switch).</summary>
             public Func<VisualElement> CustomControl;
+
+            public bool IsOpen => Status == CheckStatus.Fail || Status == CheckStatus.Warning;
         }
 
         internal sealed class Section
@@ -101,10 +107,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         static readonly Color ColFail = new Color(0.898f, 0.282f, 0.302f);
         static readonly Color ColManual = new Color(0.620f, 0.620f, 0.620f);
         static readonly Color ColInfo = new Color(0.290f, 0.565f, 0.851f);
-        static readonly Color ColText = new Color(0.85f, 0.85f, 0.85f);
         static readonly Color ColTextDim = new Color(0.65f, 0.65f, 0.65f);
-        static readonly Color ColRow = new Color(1f, 1f, 1f, 0.035f);
-        static readonly Color ColCard = new Color(1f, 1f, 1f, 0.055f);
 
         // ---------------------------------------------------------------- state
 
@@ -112,9 +115,12 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         Section active;
         DateTime lastRun;
 
-        ScrollView scroll;
-        VisualElement headerHost;
-        VisualElement bodyHost;
+        readonly ScrollView scroll;
+        readonly VisualElement bodyHost;
+        readonly Action<LevelPlayDashboardView.Tab> navigate;
+
+        /// <summary>Group foldouts the user opened, kept across refreshes.</summary>
+        readonly HashSet<string> expandedGroups = new HashSet<string>();
 
         // Project-wide source scans, computed once per refresh and shared by several checks.
         Dictionary<string, List<string>> apiUsage;
@@ -136,16 +142,16 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         /// <summary>Root element to add to the host window.</summary>
         public VisualElement Root { get; }
 
-        public SetupChecklistView()
-        {
-            Root = new VisualElement();
-            Root.style.paddingTop = 10;
-            Root.style.paddingBottom = 10;
-            Root.style.paddingLeft = 12;
-            Root.style.paddingRight = 12;
+        /// <summary>Raised after every run with the number of failures and warnings.</summary>
+        public event Action<int, int> SummaryChanged;
 
-            headerHost = new VisualElement();
-            Root.Add(headerHost);
+        public SetupChecklistView(Action<LevelPlayDashboardView.Tab> navigate = null)
+        {
+            this.navigate = navigate;
+
+            Root = new VisualElement();
+            Root.style.flexGrow = 1;
+            LevelPlayUIStyle.Apply(Root);
 
             scroll = new ScrollView(ScrollViewMode.Vertical);
             scroll.style.flexGrow = 1;
@@ -153,9 +159,6 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             bodyHost = new VisualElement();
             scroll.Add(bodyHost);
-
-            BuildChrome();
-            Rebuild();
         }
 
         /// <summary>Re-runs every check and repaints. Safe to call on a tab switch.</summary>
@@ -163,288 +166,239 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
         // ---------------------------------------------------------------- UI
 
-        void BuildChrome()
+        void Rebuild()
         {
-            headerHost.Clear();
+            bodyHost.Clear();
+
+            var all = AllItems();
+            var failures = all.Where(i => i.Status == CheckStatus.Fail).ToList();
+            var warnings = all.Where(i => i.Status == CheckStatus.Warning).ToList();
+            var open = failures.Concat(warnings).ToList();
+
+            bodyHost.Add(SummaryCard(open, failures.Count, warnings.Count));
+
+            if (open.Count > 0)
+            {
+                bodyHost.Add(SectionTitle($"To do ({open.Count})"));
+                foreach (var item in open)
+                    bodyHost.Add(Row(item, showArea: true));
+            }
+
+            bodyHost.Add(SectionTitle("All checks by area"));
+            foreach (var section in sections)
+                bodyHost.Add(GroupFoldout(section));
+
+            bodyHost.Add(Footer());
+
+            SummaryChanged?.Invoke(failures.Count, warnings.Count);
+        }
+
+        VisualElement SummaryCard(List<CheckResult> open, int failures, int warnings)
+        {
+            int total = sections.Sum(s => s.AutomatedTotal);
+            int pass = sections.Sum(s => s.AutomatedPassed);
+
+            var card = new VisualElement();
+            card.AddToClassList("lp-summary");
+            card.AddToClassList(failures > 0 ? "lp-summary--fail" : warnings > 0 ? "lp-summary--warn" : "lp-summary--ok");
 
             var titleRow = new VisualElement();
             titleRow.style.flexDirection = FlexDirection.Row;
             titleRow.style.alignItems = Align.Center;
-            headerHost.Add(titleRow);
+            card.Add(titleRow);
 
-            var title = new Label("LevelPlay - Setup Checklist");
-            title.style.fontSize = 17;
-            title.style.unityFontStyleAndWeight = FontStyle.Bold;
-            title.style.color = ColText;
+            var title = new Label(failures > 0
+                ? (failures == 1 ? "1 problem blocks ads or the build" : $"{failures} problems block ads or the build")
+                : warnings > 0
+                    ? (warnings == 1 ? "Almost ready: 1 item to review" : $"Almost ready: {warnings} items to review")
+                    : "Ready: every automatic check passed");
+            title.AddToClassList("lp-summary-title");
+            title.style.flexShrink = 1;
             titleRow.Add(title);
 
             var spacer = new VisualElement();
             spacer.style.flexGrow = 1;
             titleRow.Add(spacer);
 
-            titleRow.Add(ToolbarButton("Dashboard", () => Application.OpenURL("https://platform.ironsrc.com/")));
-            titleRow.Add(ToolbarButton("Docs", () => Application.OpenURL("https://docs.unity.com/en-us/grow/levelplay/sdk/unity/unity-sdk-installation")));
-            titleRow.Add(ToolbarButton("Refresh", RunChecks, ColInfo));
+            titleRow.Add(Chip($"{pass}/{total} OK", failures > 0 ? ColFail : warnings > 0 ? ColWarn : ColPass));
 
-            var sub = new Label();
-            sub.style.fontSize = 10;
-            sub.style.color = ColTextDim;
-            sub.style.marginTop = 2;
-            sub.name = "subtitle";
-            headerHost.Add(sub);
-        }
+            var text = new Label(open.Count > 0
+                ? (failures > 0 && warnings > 0 ? $"{warnings} more item(s) to review after that. " : "") +
+                  "Fix the items under To do, top to bottom. Checked at " + lastRun.ToString("HH:mm:ss") + "."
+                : "Before shipping, go through the manual items in Before you ship and test on a real device. Checked at " +
+                  lastRun.ToString("HH:mm:ss") + ".");
+            text.AddToClassList("lp-summary-text");
+            card.Add(text);
 
-        Button ToolbarButton(string text, Action clicked, Color? accent = null)
-        {
-            var button = new Button(clicked);
-            LevelPlayUIStyle.ApplyIconText(button, text);
-            button.style.height = 22;
-            button.style.marginLeft = 4;
-            button.style.paddingLeft = 10;
-            button.style.paddingRight = 10;
-            button.style.fontSize = 11;
-            if (accent.HasValue)
+            if (open.Count > 0)
+                card.Add(NextStep(open[0]));
+
+            var tools = new VisualElement();
+            tools.AddToClassList("lp-actions-row");
+            card.Add(tools);
+
+            var fixable = open.Where(i => i.Action != null).ToList();
+            if (fixable.Count > 1)
             {
-                button.style.backgroundColor = new Color(accent.Value.r, accent.Value.g, accent.Value.b, 0.35f);
-                button.style.color = ColText;
-            }
-            return button;
-        }
-
-        void Rebuild()
-        {
-            if (bodyHost == null)
-                return;
-
-            Body();
-
-            var sub = headerHost.Q<Label>("subtitle");
-            if (sub != null)
-            {
-                var sdk = string.IsNullOrEmpty(sdkVersion) ? "SDK not detected" : "LevelPlay SDK " + sdkVersion;
-                var helper = string.IsNullOrEmpty(helperVersion) ? "" : "  |  helper " + helperVersion;
-                sub.text = sdk + helper + "  |  checked " + lastRun.ToString("HH:mm:ss");
-            }
-        }
-
-        void Body()
-        {
-            bodyHost.Clear();
-
-            int autoTotal = sections.Sum(s => s.AutomatedTotal);
-            int autoPass = sections.Sum(s => s.AutomatedPassed);
-            int fails = sections.SelectMany(s => s.Items).Count(i => i.Status == CheckStatus.Fail);
-            int warns = sections.SelectMany(s => s.Items).Count(i => i.Status == CheckStatus.Warning);
-
-            bodyHost.Add(SummaryCard(autoPass, autoTotal, warns, fails));
-
-            foreach (var section in sections)
-                bodyHost.Add(SectionCard(section));
-
-            bodyHost.Add(Footer());
-        }
-
-        VisualElement SummaryCard(int pass, int total, int warnings, int failures)
-        {
-            var status = failures > 0 ? CheckStatus.Fail
-                : warnings > 0 ? CheckStatus.Warning
-                : CheckStatus.Pass;
-            var accent = StatusColor(status);
-
-            var card = Card(accent);
-            card.style.marginBottom = 10;
-
-            var row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.alignItems = Align.Center;
-            card.Add(row);
-
-            var headline = new Label(failures > 0
-                ? $"{total - pass} item(s) need attention"
-                : warnings > 0
-                    ? "Ready to build, with warnings"
-                    : "All automated checks passed");
-            headline.style.fontSize = 14;
-            headline.style.unityFontStyleAndWeight = FontStyle.Bold;
-            headline.style.color = accent;
-            row.Add(headline);
-
-            var spacer = new VisualElement();
-            spacer.style.flexGrow = 1;
-            row.Add(spacer);
-
-            row.Add(Chip($"{pass}/{total} automated", accent));
-            if (failures > 0) row.Add(Chip($"{failures} fail", ColFail));
-            if (warnings > 0) row.Add(Chip($"{warnings} warning", ColWarn));
-
-            var pending = sections.SelectMany(s => s.Items)
-                .Where(i => i.Status == CheckStatus.Fail || i.Status == CheckStatus.Warning)
-                .ToList();
-            if (pending.Count > 0)
-            {
-                var fixable = pending.Where(i => i.Action != null).ToList();
-                if (fixable.Count > 0)
-                {
-                    var fixAll = new Button(() => FixAll(fixable)) { text = $"Fix all ({fixable.Count})" };
-                    fixAll.style.height = 20;
-                    fixAll.style.fontSize = 10;
-                    fixAll.style.marginLeft = 8;
-                    fixAll.style.backgroundColor = new Color(ColPass.r, ColPass.g, ColPass.b, 0.35f);
-                    fixAll.style.color = ColText;
-                    row.Add(fixAll);
-                }
-
-                var copyAll = new Button(() => CopyPendingPrompts(pending)) { text = "Copy pending as prompt" };
-                copyAll.style.height = 20;
-                copyAll.style.fontSize = 10;
-                copyAll.style.marginLeft = 8;
-                row.Add(copyAll);
+                var fixAll = ActionButton($"Fix all automatic ({fixable.Count})", () => FixAll(fixable));
+                fixAll.tooltip = "Runs every one-click fix below after a confirmation. Items that need dashboard values or code changes are left for you.";
+                tools.Add(fixAll);
             }
 
-            var copyReport = new Button(CopyReport) { text = "Copy report" };
-            copyReport.style.height = 20;
-            copyReport.style.fontSize = 10;
-            copyReport.style.marginLeft = 8;
-            row.Add(copyReport);
+            if (open.Count > 0)
+            {
+                var copyAll = ActionButton("Copy to-do list as AI prompt", () => CopyPendingPrompts(open));
+                copyAll.tooltip = "Copies every open item, with its evidence, as one task for an AI coding agent.";
+                tools.Add(copyAll);
+            }
 
-            var track = new VisualElement();
-            track.style.height = 6;
-            track.style.marginTop = 8;
-            track.style.backgroundColor = new Color(0f, 0f, 0f, 0.35f);
-            track.style.borderTopLeftRadius = 3;
-            track.style.borderTopRightRadius = 3;
-            track.style.borderBottomLeftRadius = 3;
-            track.style.borderBottomRightRadius = 3;
-            card.Add(track);
-
-            var fill = new VisualElement();
-            fill.style.height = 6;
-            fill.style.width = Length.Percent(total == 0 ? 0 : Mathf.Round(100f * pass / total));
-            fill.style.backgroundColor = accent;
-            fill.style.borderTopLeftRadius = 3;
-            fill.style.borderTopRightRadius = 3;
-            fill.style.borderBottomLeftRadius = 3;
-            fill.style.borderBottomRightRadius = 3;
-            track.Add(fill);
+            var copyReport = ActionButton("Copy full report", CopyReport);
+            copyReport.tooltip = "Copies every check as Markdown (for an issue or a review).";
+            tools.Add(copyReport);
 
             return card;
         }
 
-        VisualElement SectionCard(Section section)
+        VisualElement NextStep(CheckResult item)
         {
-            var accent = section.WorstStatus == CheckStatus.Pass && section.AutomatedTotal == 0
-                ? ColManual
-                : StatusColor(section.WorstStatus);
+            var box = new VisualElement();
+            box.AddToClassList("lp-next-step");
 
-            var card = Card(accent);
-            var expanded = true;
+            box.Add(L("NEXT STEP", "lp-next-step-label"));
 
-            var head = new VisualElement();
-            head.style.flexDirection = FlexDirection.Row;
-            head.style.alignItems = Align.Center;
-            card.Add(head);
+            var title = new Label(item.Title);
+            title.AddToClassList("lp-next-step-title");
+            box.Add(title);
 
-            var chevron = new Label("v");
-            chevron.style.width = 14;
-            chevron.style.fontSize = 11;
-            chevron.style.color = accent;
-            head.Add(chevron);
+            var primary = PrimaryButton(item);
+            if (primary != null)
+            {
+                box.Add(primary);
+            }
+            else
+            {
+                box.Add(ActionButton("Show me", () => FocusItem(item), primary: true));
+            }
 
-            var name = new Label(section.Title);
-            name.style.fontSize = 12.5f;
-            name.style.unityFontStyleAndWeight = FontStyle.Bold;
-            name.style.color = ColText;
-            head.Add(name);
+            return box;
+        }
 
-            var spacer = new VisualElement();
-            spacer.style.flexGrow = 1;
-            head.Add(spacer);
+        /// <summary>The one obvious action for an item: its fix, else the tab where it is fixed, else an AI prompt.</summary>
+        Button PrimaryButton(CheckResult item)
+        {
+            if (item.Action != null)
+                return ActionButton(item.ActionLabel, item.Action, primary: true);
+            if (item.GoToTab.HasValue && navigate != null)
+                return ActionButton(item.GoToLabel, () => navigate(item.GoToTab.Value), primary: true);
+            if (!string.IsNullOrEmpty(item.Prompt))
+                return ActionButton("Copy AI prompt", () => CopyPrompt(item), primary: true);
+            return null;
+        }
 
-            var counter = $"{section.AutomatedPassed}/{section.AutomatedTotal}";
-            if (section.AutomatedTotal == 0)
-                counter = section.Items.Any(i => i.Status != CheckStatus.Manual) ? "info" : "manual";
-            head.Add(Chip(counter, accent));
+        void FocusItem(CheckResult item)
+        {
+            var row = bodyHost.Query<VisualElement>(className: "lp-check-row").Where(r => r.userData == item).First();
+            if (row == null) return;
+            scroll.ScrollTo(row);
+            row.AddToClassList("lp-check-row--highlight");
+            row.schedule.Execute(() => row.RemoveFromClassList("lp-check-row--highlight")).StartingIn(1500);
+        }
 
-            var body = new VisualElement();
-            body.style.marginTop = 6;
-            card.Add(body);
+        static Label L(string text, string cls)
+        {
+            var label = new Label(text);
+            label.AddToClassList(cls);
+            return label;
+        }
+
+        static Label SectionTitle(string text)
+        {
+            var label = new Label(text);
+            label.AddToClassList("lp-section-title");
+            return label;
+        }
+
+        VisualElement GroupFoldout(Section section)
+        {
+            var color = section.HasFail ? ColFail
+                : section.HasWarning ? ColWarn
+                : section.AutomatedTotal == 0 ? ColManual
+                : ColPass;
+
+            var foldout = new Foldout { value = expandedGroups.Contains(section.Title) };
+            foldout.AddToClassList("lp-group");
+            foldout.RegisterValueChangedCallback(e =>
+            {
+                if (e.target != foldout) return;
+                if (e.newValue) expandedGroups.Add(section.Title);
+                else expandedGroups.Remove(section.Title);
+            });
+
+            // Header: title + count chip inside the foldout toggle.
+            foldout.text = section.Title;
+            var toggle = foldout.Q<Toggle>();
+            var count = section.AutomatedTotal == 0
+                ? (section.Items.All(i => i.Status == CheckStatus.Manual) ? $"{section.Items.Count} to check by hand" : "info")
+                : section.HasFail || section.HasWarning
+                    ? $"{section.Items.Count(i => i.IsOpen)} open  ·  {section.AutomatedPassed}/{section.AutomatedTotal} OK"
+                    : $"{section.AutomatedPassed}/{section.AutomatedTotal} OK";
+            var chip = Chip(count, color);
+            chip.AddToClassList("lp-group-count");
+            toggle?.Q(className: "unity-toggle__input")?.Add(chip);
 
             if (!string.IsNullOrEmpty(section.Subtitle))
             {
                 var note = new Label(section.Subtitle);
-                note.style.fontSize = 10;
-                note.style.color = ColTextDim;
-                note.style.whiteSpace = WhiteSpace.Normal;
+                note.AddToClassList("lp-check-detail");
                 note.style.marginBottom = 4;
-                body.Add(note);
+                foldout.Add(note);
             }
 
-            foreach (var item in section.Items)
-                body.Add(Row(item));
+            // Open items first, then informational/manual ones, then the passed ones.
+            foreach (var item in section.Items.OrderBy(Rank))
+                foldout.Add(Row(item, showArea: false));
 
-            head.RegisterCallback<ClickEvent>(_ =>
-            {
-                expanded = !expanded;
-                body.style.display = expanded ? DisplayStyle.Flex : DisplayStyle.None;
-                chevron.text = expanded ? "v" : ">";
-            });
-
-            return card;
+            return foldout;
         }
 
-        VisualElement Row(CheckResult item)
+        static int Rank(CheckResult item)
+        {
+            switch (item.Status)
+            {
+                case CheckStatus.Fail: return 0;
+                case CheckStatus.Warning: return 1;
+                case CheckStatus.Info: return 2;
+                case CheckStatus.Manual: return 3;
+                default: return 4;
+            }
+        }
+
+        VisualElement Row(CheckResult item, bool showArea)
         {
             var accent = StatusColor(item.Status);
 
-            var row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.backgroundColor = ColRow;
-            row.style.marginBottom = 3;
-            row.style.paddingTop = 6;
-            row.style.paddingBottom = 6;
-            row.style.paddingLeft = 8;
-            row.style.paddingRight = 8;
-            row.style.borderLeftWidth = 3;
+            var row = new VisualElement { userData = showArea ? item : null };
+            row.AddToClassList("lp-check-row");
             row.style.borderLeftColor = accent;
-            row.style.borderTopLeftRadius = 3;
-            row.style.borderBottomLeftRadius = 3;
 
             var glyph = new Label(Glyph(item.Status));
-            glyph.style.width = 18;
-            glyph.style.fontSize = 12;
-            glyph.style.unityFontStyleAndWeight = FontStyle.Bold;
+            glyph.AddToClassList("lp-check-glyph");
             glyph.style.color = accent;
             row.Add(glyph);
 
             var column = new VisualElement();
-            column.style.flexGrow = 1;
-            column.style.flexShrink = 1;
+            column.AddToClassList("lp-check-body");
             row.Add(column);
 
-            var head = new VisualElement();
-            head.style.flexDirection = FlexDirection.Row;
-            head.style.alignItems = Align.Center;
-            column.Add(head);
+            if (showArea && !string.IsNullOrEmpty(item.Area))
+                column.Add(L(item.Area.ToUpperInvariant(), "lp-check-area"));
 
-            var title = new Label(item.Title);
-            title.style.fontSize = 11.5f;
-            title.style.unityFontStyleAndWeight = FontStyle.Bold;
-            title.style.color = ColText;
-            title.style.whiteSpace = WhiteSpace.Normal;
-            title.style.flexShrink = 1;
-            head.Add(title);
+            column.Add(L(item.Title, "lp-check-title"));
 
             if (!string.IsNullOrEmpty(item.Detail))
-            {
-                var detail = new Label(item.Detail);
-                detail.style.fontSize = 10.5f;
-                detail.style.color = ColTextDim;
-                detail.style.whiteSpace = WhiteSpace.Normal;
-                detail.style.marginTop = 2;
-                column.Add(detail);
-            }
+                column.Add(L(item.Detail, "lp-check-detail"));
 
-            if (item.CustomControl != null)
+            if (item.CustomControl != null && !showArea)
             {
                 var custom = item.CustomControl();
                 if (custom != null)
@@ -454,71 +408,63 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 }
             }
 
+            // Secondary links: evidence, docs, prompt (when it is not already the primary action).
+            var links = new VisualElement();
+            links.AddToClassList("lp-check-links");
+
+            VisualElement facts = null;
             if (item.Facts.Count > 0)
             {
-                var facts = new VisualElement();
+                facts = new VisualElement();
                 facts.style.marginTop = 4;
                 facts.style.display = DisplayStyle.None;
                 foreach (var fact in item.Facts)
-                {
-                    var line = new Label("- " + fact);
-                    line.style.fontSize = 10;
-                    line.style.color = ColTextDim;
-                    line.style.whiteSpace = WhiteSpace.Normal;
-                    facts.Add(line);
-                }
-                column.Add(facts);
+                    facts.Add(L("- " + fact, "lp-check-fact"));
 
                 var visible = false;
-                var toggle = new Button(() =>
+                var toggleFacts = LinkButton($"Details ({item.Facts.Count})", null);
+                toggleFacts.clicked += () =>
                 {
                     visible = !visible;
                     facts.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
-                })
-                { text = $"details ({item.Facts.Count})" };
-                toggle.style.fontSize = 9;
-                toggle.style.height = 15;
-                toggle.style.marginTop = 3;
-                toggle.style.alignSelf = Align.FlexStart;
-                column.Add(toggle);
+                    toggleFacts.text = visible ? "Hide details" : $"Details ({item.Facts.Count})";
+                };
+                links.Add(toggleFacts);
             }
+
+            var primary = item.IsOpen || item.Action != null ? PrimaryButton(item) : null;
+            var primaryIsPrompt = primary != null && item.Action == null && !(item.GoToTab.HasValue && navigate != null);
+
+            if (!string.IsNullOrEmpty(item.Prompt) && !primaryIsPrompt)
+                links.Add(LinkButton("Copy AI prompt", () => CopyPrompt(item)));
+
+            if (item.GoToTab.HasValue && navigate != null && item.Action != null)
+                links.Add(LinkButton(item.GoToLabel, () => navigate(item.GoToTab.Value)));
 
             if (!string.IsNullOrEmpty(item.DocsUrl))
-            {
-                var docs = new Button(() => Application.OpenURL(item.DocsUrl)) { text = "Docs" };
-                docs.style.width = 44;
-                docs.style.height = 18;
-                docs.style.fontSize = 9.5f;
-                docs.style.marginLeft = 6;
-                docs.style.alignSelf = Align.FlexStart;
-                row.Add(docs);
-            }
+                links.Add(LinkButton("Docs", () => Application.OpenURL(item.DocsUrl)));
 
-            if (!string.IsNullOrEmpty(item.Prompt))
-            {
-                var copy = new Button(() =>
-                {
-                    EditorGUIUtility.systemCopyBuffer = item.Prompt;
-                    Debug.Log("[LevelPlayHelper] Prompt copied to the clipboard:\n" + item.Prompt);
-                }) { text = "Copy prompt" };
-                copy.style.height = 18;
-                copy.style.fontSize = 9.5f;
-                copy.style.marginLeft = 6;
-                copy.style.alignSelf = Align.FlexStart;
-                row.Add(copy);
-            }
+            if (links.childCount > 0)
+                column.Add(links);
+            if (facts != null)
+                column.Add(facts);
 
-            if (item.Action != null)
+            if (primary != null)
             {
-                var action = new Button(item.Action) { text = item.ActionLabel };
-                action.style.height = 18;
-                action.style.fontSize = 9.5f;
-                action.style.marginLeft = 6;
-                action.style.alignSelf = Align.FlexStart;
-                row.Add(action);
+                var actions = new VisualElement();
+                actions.AddToClassList("lp-check-actions");
+                if (!item.IsOpen) primary.RemoveFromClassList("lp-action-btn--primary");
+                actions.Add(primary);
+                row.Add(actions);
             }
 
             return row;
+        }
+
+        void CopyPrompt(CheckResult item)
+        {
+            EditorGUIUtility.systemCopyBuffer = item.Prompt;
+            Debug.Log("[LevelPlayHelper] Prompt copied to the clipboard:\n" + item.Prompt);
         }
 
         VisualElement Footer()
@@ -526,33 +472,46 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             var footer = new VisualElement();
             footer.style.marginTop = 10;
             footer.style.flexDirection = FlexDirection.Row;
+            footer.style.flexWrap = Wrap.Wrap;
             footer.style.alignItems = Align.Center;
 
-            footer.Add(Chip("PASS", ColPass));
-            footer.Add(Legend("passed"));
-            footer.Add(Chip("WARN", ColWarn));
-            footer.Add(Legend("review before release"));
-            footer.Add(Chip("FAIL", ColFail));
-            footer.Add(Legend("blocks ads or the build"));
-            footer.Add(Chip("MANUAL", ColManual));
-            footer.Add(Legend("cannot be verified from the Editor"));
+            footer.Add(Chip("✕ Blocks", ColFail));
+            footer.Add(Legend("ads or the build fail"));
+            footer.Add(Chip("! Review", ColWarn));
+            footer.Add(Legend("fix before release"));
+            footer.Add(Chip("✓ OK", ColPass));
+            footer.Add(Legend("done"));
+            footer.Add(Chip("• By hand", ColManual));
+            footer.Add(Legend("cannot be checked from the Editor"));
 
-            var spacer = new VisualElement();
-            spacer.style.flexGrow = 1;
-            footer.Add(spacer);
-
-            var hint = new Label("Mock ads work in the Editor with any credentials; real ads need a device build.");
+            var hint = new Label("Mock ads work in the Editor with any IDs; real ads need a device build.");
             hint.style.fontSize = 9.5f;
             hint.style.color = ColTextDim;
             hint.style.whiteSpace = WhiteSpace.Normal;
-            hint.style.unityTextAlign = TextAnchor.MiddleRight;
-            hint.style.maxWidth = 320;
+            hint.style.marginTop = 4;
+            hint.style.width = Length.Percent(100);
             footer.Add(hint);
 
             return footer;
         }
 
-        VisualElement Legend(string text)
+        static Button ActionButton(string text, Action onClick, bool primary = false)
+        {
+            var button = new Button(onClick) { text = text };
+            button.AddToClassList("lp-action-btn");
+            if (primary) button.AddToClassList("lp-action-btn--primary");
+            return button;
+        }
+
+        static Button LinkButton(string text, Action onClick)
+        {
+            var button = onClick != null ? new Button(onClick) : new Button();
+            button.text = text;
+            button.AddToClassList("lp-link-btn");
+            return button;
+        }
+
+        static VisualElement Legend(string text)
         {
             var label = new Label(text);
             label.style.fontSize = 9.5f;
@@ -562,7 +521,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             return label;
         }
 
-        VisualElement Chip(string text, Color color)
+        static Label Chip(string text, Color color)
         {
             var chip = new Label(text);
             chip.style.fontSize = 9.5f;
@@ -581,22 +540,6 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             return chip;
         }
 
-        VisualElement Card(Color accent)
-        {
-            var card = new VisualElement();
-            card.style.backgroundColor = ColCard;
-            card.style.paddingTop = 8;
-            card.style.paddingBottom = 8;
-            card.style.paddingLeft = 10;
-            card.style.paddingRight = 10;
-            card.style.marginBottom = 8;
-            card.style.borderLeftWidth = 3;
-            card.style.borderLeftColor = accent;
-            card.style.borderTopLeftRadius = 4;
-            card.style.borderBottomLeftRadius = 4;
-            return card;
-        }
-
         static Color StatusColor(CheckStatus status)
         {
             switch (status)
@@ -613,10 +556,10 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         {
             switch (status)
             {
-                case CheckStatus.Pass: return "\u2713";
+                case CheckStatus.Pass: return "✓";
                 case CheckStatus.Warning: return "!";
-                case CheckStatus.Fail: return "\u2715";
-                case CheckStatus.Manual: return "\u2022";
+                case CheckStatus.Fail: return "✕";
+                case CheckStatus.Manual: return "•";
                 default: return "i";
             }
         }
@@ -636,12 +579,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             sections.Clear();
 
-            BeginSection("0 - Editor play mode", "Play mode can serve LevelPlay mock ads and the Unity IAP fake store: no device, no credentials. Enable it so your monetization assembly compiles in the Editor.");
-            CheckEditorTestMode();
-            CheckEditorMockAds();
-            CheckIapFakeStore();
-
-            BeginSection("1 - Package & SDK", "Distribution, version thresholds and developer flags of the Ads Mediation package.");
+            // Grouped by what the user does, not by internals. Every check still runs, in any order:
+            // checks only read the shared scans above and remedies find items by title.
+            BeginSection("SDK & packages", "The Ads Mediation package, its network adapters and the native libraries it needs on Android and iOS.");
             CheckSdkInstalled();
             CheckSdkVersion();
             CheckNetworkAdapters();
@@ -649,61 +589,65 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             CheckAdvertisementLegacy();
             CheckMavenCentral();
             CheckAutoInitConflict();
-            CheckDeveloperFlags();
-            CheckSdkDeveloperSettings();
-
-            BeginSection("2 - Native dependencies", "LevelPlay needs native libraries resolved outside UPM, per platform.");
             CheckDependencyManager();
             CheckAndroidResolvedDependencies();
             CheckAdapterDescriptors();
             CheckAndroidGradleTemplate();
             CheckIosCocoaPods();
-            CheckInternetPermission();
 
-            BeginSection("3 - Helper component", "Where the LevelPlayHelper lives and whether the runtime will find it.");
+            BeginSection("Account & ad units", "The helper prefab, its App Keys and Ad Unit IDs, and whether they match your LevelPlay account (Ad Units tab).");
             CheckHelperInstances();
             CheckHelperReachability();
             CheckHelperDuplicates();
-            CheckDebugOverlay();
-
-            BeginSection("4 - Configuration", "Credentials, ad formats and consent written into the helper instance.");
             CheckAppKeys();
             CheckAdUnitMatrix();
             CheckFormatCoverage();
-            CheckConsentConfiguration();
-            CheckConsentGate();
-            CheckConsentTranslations();
-            CheckCadenceConfiguration();
-            CheckTestSuiteFlag();
             CheckPlaceholders();
             CheckCredentialFormat();
             CheckCloudConsistency();
 
-            BeginSection("5 - Android build", "Player settings that the LevelPlay Android SDK requires.");
+            BeginSection("Privacy & consent", "GDPR/CCPA/COPPA flags, the consent dialog and App Tracking Transparency on iOS (Ads & Privacy tab).");
+            CheckConsentConfiguration();
+            CheckConsentGate();
+            CheckConsentTranslations();
+            CheckIosAtt();
+            CheckIosTrackingUsageDescription();
+
+            BeginSection("Android & iOS build settings", "Player and mediation settings the LevelPlay SDK needs in a device build.");
+            CheckInternetPermission();
             CheckAndroidBackend();
             CheckAndroidArchitectures();
             CheckAndroidAdIdPermission();
             CheckAndroidMinSdk();
-
-            BeginSection("6 - iOS build", "Only required when shipping on iOS.");
-            CheckIosAtt();
-            CheckIosTrackingUsageDescription();
             CheckIosSkAdNetwork();
             CheckAdmobSettings();
 
-            BeginSection("7 - Project code integration", "Scans the project sources for the LevelPlay/helper API usage patterns the SDK expects.");
+            BeginSection("Game code", "How the game calls ads: rewarded and interstitial flows, pacing, ad revenue (ILRD) and deprecated APIs.");
             CheckRewardedUsage();
             CheckInterstitialUsage();
             CheckBannerUsage();
+            CheckCadenceConfiguration();
             CheckIlrdUsage();
             CheckPrivacyApiUsage();
             CheckDeprecatedApiUsage();
             CheckBidFloorUsage();
 
-            BeginSection("8 - Release validation", "Cannot be verified from the Editor - tick these off before shipping.");
+            BeginSection("Release flags", "Debug options that must be off in a store build (Testing tab).");
+            CheckDeveloperFlags();
+            CheckSdkDeveloperSettings();
+            CheckTestSuiteFlag();
+            CheckDebugOverlay();
+
+            BeginSection("Testing in the Editor", "Play mode can serve LevelPlay mock ads and the Unity IAP fake store: no device, no IDs needed.");
+            CheckEditorTestMode();
+            CheckEditorMockAds();
+            CheckIapFakeStore();
+
+            BeginSection("Before you ship", "Cannot be checked from the Editor: go through these on a device before releasing.");
             ManualReleaseItems();
 
             ApplyRemedies();
+            ApplyNavigation();
 
             lastRun = DateTime.Now;
             Rebuild();
@@ -722,6 +666,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 Title = title,
                 Status = status,
                 Detail = detail ?? "",
+                Area = active.Title,
                 DocsUrl = docs,
                 ActionLabel = actionLabel,
                 Action = action
@@ -731,6 +676,65 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         }
 
         CheckResult Manual(string title, string detail, string docs = null) => Add(CheckStatus.Manual, title, detail, docs);
+
+        /// <summary>
+        /// Points open items that are fixed by hand in another Manager tab to that tab, and gives every
+        /// open item without any remedy a generic AI prompt, so no Warning/Fail is left without a next action.
+        /// </summary>
+        void ApplyNavigation()
+        {
+            GoTo("App Key set", "Open Ad Units", LevelPlayDashboardView.Tab.AdUnits);
+            GoTo("Ad Unit IDs configured", "Open Ad Units", LevelPlayDashboardView.Tab.AdUnits);
+            GoTo("Every ad format used by the code has IDs", "Open Ad Units", LevelPlayDashboardView.Tab.AdUnits);
+            GoTo("No placeholder credentials", "Open Ad Units", LevelPlayDashboardView.Tab.AdUnits);
+            GoTo("Credential format", "Open Ad Units", LevelPlayDashboardView.Tab.AdUnits);
+            GoTo("Consent configuration", "Open Ads & Privacy", LevelPlayDashboardView.Tab.AdsAndPrivacy);
+            GoTo("NSUserTrackingUsageDescription", "Open Ads & Privacy", LevelPlayDashboardView.Tab.AdsAndPrivacy);
+            GoTo("Ad cadence configuration sane", "Open Ads & Privacy", LevelPlayDashboardView.Tab.AdsAndPrivacy);
+            GoTo("Test Suite disabled for release", "Open Testing", LevelPlayDashboardView.Tab.Testing);
+            GoTo("Enabled on Editor", "Open Testing", LevelPlayDashboardView.Tab.Testing);
+
+            var cross = Find("Dashboard cross-check");
+            if (cross != null)
+            {
+                if (!LevelPlayApiCredentials.HasCredentials)
+                {
+                    cross.GoToLabel = "Connect account";
+                    cross.GoToTab = LevelPlayDashboardView.Tab.Account;
+                }
+                else if (cross.Status == CheckStatus.Info && cross.Action == null)
+                {
+                    if (!string.IsNullOrEmpty(LevelPlayAccountSync.LastError))
+                        cross.Detail += " Last attempt failed: " + LevelPlayAccountSync.LastError;
+                    cross.ActionLabel = "Load from account";
+                    cross.Action = async () =>
+                    {
+                        await LevelPlayAccountSync.SyncAsync(helpers.Select(h => h.Component).FirstOrDefault());
+                        RunChecks();
+                    };
+                }
+                else if (cross.IsOpen)
+                {
+                    cross.GoToLabel = "Compare in Ad Units";
+                    cross.GoToTab = LevelPlayDashboardView.Tab.AdUnits;
+                }
+            }
+
+            foreach (var item in AllItems().Where(i => i.IsOpen))
+            {
+                if (item.Action == null && !item.GoToTab.HasValue && string.IsNullOrEmpty(item.Prompt))
+                    item.Prompt = BuildPrompt(item, "Fix this so the check passes, keeping the change minimal. Read the evidence above and the project first.");
+            }
+        }
+
+        void GoTo(string titlePrefix, string label, LevelPlayDashboardView.Tab tab)
+        {
+            foreach (var item in AllItems().Where(i => i.IsOpen && i.Title.StartsWith(titlePrefix, StringComparison.Ordinal)))
+            {
+                item.GoToLabel = label;
+                item.GoToTab = tab;
+            }
+        }
 
         // ---------------------------------------------------------------- section 0: editor play mode
 
@@ -756,7 +760,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             else if (!consistent)
             {
                 status = CheckStatus.Warning;
-                detail = consistencyDetail + " Use the switch below to make the state consistent again.";
+                detail = consistencyDetail + " Use the switch in the Testing tab (or under Testing in the Editor below) to make the state consistent again.";
             }
             else if (wanted.Count > 0)
             {
@@ -1634,15 +1638,15 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                     var api = Add(CheckStatus.Warning, "Dashboard cross-check",
                         "LevelPlay API access is not set up on this machine, so the App Key and Ad Unit IDs cannot be checked " +
                         "against the account (a wrong ID only shows up on device as \"invalid ad unit\"). In the LevelPlay platform " +
-                        "open My Account > API, copy the Secret Key and the Refresh Token, paste them in LevelPlay Manager > Cloud (API) " +
-                        "and press Verify configuration. They are stored in EditorPrefs only, never in the project.",
+                        "open My Account > API, copy the Secret Key and the Refresh Token, paste them in LevelPlay Manager > LevelPlay Account " +
+                        "and press Connect & load apps. They are stored in EditorPrefs only, never in the project.",
                         "https://platform.ironsrc.com/");
                     api.Facts.Add("API credentials: none on this machine");
                     return;
                 }
 
                 Add(CheckStatus.Info, "Dashboard cross-check",
-                    "API credentials are set but nothing was fetched yet. Open LevelPlay Manager > Cloud (API) and press Verify configuration, then refresh here.",
+                    "API credentials are set but nothing was fetched yet. Press Load from account here (or Reload in the Ad Units tab).",
                     null);
                 return;
             }
@@ -2093,7 +2097,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 sb.AppendLine("Docs: " + item.DocsUrl);
             sb.AppendLine();
             sb.AppendLine("Task: " + task);
-            sb.AppendLine("Verify the result with Tools > Wagenheimer > Level Play Helper > Setup Checklist.");
+            sb.AppendLine("Verify the result in Tools > Wagenheimer > Level Play Helper > LevelPlay Manager > Overview.");
             return sb.ToString();
         }
 
@@ -2109,12 +2113,12 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             var sb = new StringBuilder();
             sb.AppendLine("Fix the LevelPlay integration problems found by the setup checklist in this Unity project.");
             sb.AppendLine("Context: " + ProjectLabel() + ".");
-            sb.AppendLine("Work through the items one at a time, keep each change minimal, and re-run Tools > Wagenheimer > Level Play Helper > Setup Checklist after each fix.");
+            sb.AppendLine("Work through the items one at a time, keep each change minimal, and press Refresh in Tools > Wagenheimer > Level Play Helper > LevelPlay Manager > Overview after each fix.");
             sb.AppendLine("Rules:");
             sb.AppendLine("- Read the project before changing it (Packages/packages-lock.json, the LevelPlayHelper prefab, the scripts named in the evidence). If the levelplay-unity-integration skill is available, follow it.");
             sb.AppendLine("- Dashboard data: do not ask for App Keys or Ad Unit IDs. The Editor class Wagenheimer.LevelPlayHelper.Editor.LevelPlayApiClient " +
                           "(GetApplicationsAsync, GetAdUnitsAsync, GetInstancesAsync) reads the LevelPlay account with the credentials already in EditorPrefs " +
-                          (LevelPlayApiCredentials.HasCredentials ? "(present on this machine)" : "(missing: ask the user to paste Secret Key + Refresh Token in LevelPlay Manager > Cloud (API))") +
+                          (LevelPlayApiCredentials.HasCredentials ? "(present on this machine)" : "(missing: ask the user to paste Secret Key + Refresh Token in LevelPlay Manager > LevelPlay Account)") +
                           ". Reading is fine; ask the user before creating or changing apps, ad units or instances in the account.");
             sb.AppendLine(TrackingPackageBridge.OwnsAtt
                 ? "- ATT: com.wagenheimer.tracking owns App Tracking Transparency and the Info.plist purpose string; the helper waits for it automatically. Do not add ATT code or a second purpose-string writer."

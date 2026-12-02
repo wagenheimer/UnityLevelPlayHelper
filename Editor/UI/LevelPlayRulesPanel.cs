@@ -63,7 +63,8 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             serializedObject.Update();
 
             body.Add(LevelPlayUIStyle.CreateCallout(
-                "Configure gameplay ad intervals to balance monetization with player retention, and ensure legal privacy compliance.",
+                "How often interstitials may appear, the privacy flags sent to the ad networks, and the iOS tracking prompt. " +
+                "Legal choices (GDPR, CCPA, COPPA) are yours: check them with whoever answers for the game's privacy policy.",
                 "info"));
 
             body.Add(BuildPacingCard());

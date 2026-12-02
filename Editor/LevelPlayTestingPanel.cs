@@ -165,7 +165,19 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             card.Add(editorMockToggle);
 
-            var note = new Label("Build guard protects against accidentally building while Editor Test Mode is enabled.");
+            var block = new Toggle("Block builds while enabled")
+            {
+                value = LevelPlayEditorTestMode.BlockBuilds,
+                tooltip = "Stops a player build while these defines are applied, so they never leak into a store build."
+            };
+            block.RegisterValueChangedCallback(evt =>
+            {
+                if (isReloading) return;
+                LevelPlayEditorTestMode.BlockBuilds = evt.newValue;
+            });
+            card.Add(block);
+
+            var note = new Label("Mock ads accept any ID, so the App Key and Ad Unit IDs can stay empty while you iterate. Real ads only load in a device build.");
             note.AddToClassList("lp-card-subtitle");
             note.style.marginTop = 4;
             card.Add(note);

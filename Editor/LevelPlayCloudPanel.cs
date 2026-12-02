@@ -83,8 +83,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             body.Clear();
 
             body.Add(LevelPlayUIStyle.CreateCallout(
-                "Cloud API connects directly to your ironSource / LevelPlay publisher account. " +
-                "Verify your live App Keys, inspect Ad Units, and troubleshoot mediation network demand (ironSource + Unity Ads).",
+                "Connect your LevelPlay account to compare this game with it, check that ironSource and Unity Ads serve every ad unit, " +
+                "and create what is missing. Loading and comparing only reads the account; every button that creates or changes " +
+                "something in the account asks first.",
                 "info"));
 
             // 1. Connection Card
@@ -105,7 +106,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             // 6. Activity Log (collapsible)
             body.Add(BuildActivityCard());
 
-            Log("Cloud API tab initialized. Connect and click 'Connect & Sync Account' to inspect.");
+            Log("Ready. Press 'Connect & load apps' to read your LevelPlay account.");
         }
 
         #region 1. Connection & Auth Card
@@ -113,17 +114,18 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         VisualElement BuildConnectionCard()
         {
             bool hasCreds = LevelPlayApiCredentials.HasCredentials;
-            connectionBadge = LevelPlayUIStyle.CreateBadge(hasCreds ? "Credentials Stored" : "Not Connected", hasCreds ? "ok" : "warn");
+            connectionBadge = LevelPlayUIStyle.CreateBadge(hasCreds ? "Key saved" : "Not connected", hasCreds ? "ok" : "warn");
 
             var card = LevelPlayUIStyle.CreateCard(
-                "LevelPlay API Credentials",
-                "Account-level secrets from LevelPlay Dashboard > My Account > API. Stored safely in EditorPrefs on this machine.",
+                "1. Connect your LevelPlay account",
+                "In the LevelPlay website open My Account > API and copy the Secret Key and the Refresh Token. " +
+                "They are saved in EditorPrefs on this machine only, never in the project.",
                 connectionBadge);
 
             secretField = new TextField("Secret Key")
             {
                 isPasswordField = true,
-                tooltip = "Enter your ironSource Secret Key. Leave blank to retain stored value."
+                tooltip = "Paste the Secret Key. Leave empty to keep the saved one."
             };
             secretField.AddToClassList("lp-field-input");
             card.Add(secretField);
@@ -131,7 +133,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             refreshField = new TextField("Refresh Token")
             {
                 isPasswordField = true,
-                tooltip = "Enter your ironSource Refresh Token. Leave blank to retain stored value."
+                tooltip = "Paste the Refresh Token. Leave empty to keep the saved one."
             };
             refreshField.AddToClassList("lp-field-input");
             card.Add(refreshField);
@@ -146,20 +148,20 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             var actions = new VisualElement();
             actions.AddToClassList("lp-actions-row");
 
-            var connectBtn = new Button(ConnectAndSyncAsync) { text = "Connect & Sync Account" };
+            var connectBtn = new Button(ConnectAndSyncAsync) { text = "Connect & load apps" };
             connectBtn.AddToClassList("lp-action-btn");
             connectBtn.AddToClassList("lp-action-btn--primary");
             actions.Add(connectBtn);
 
-            var saveBtn = new Button(SaveCredentialsOnly) { text = "Save Secrets" };
+            var saveBtn = new Button(SaveCredentialsOnly) { text = "Save key" };
             saveBtn.AddToClassList("lp-action-btn");
             actions.Add(saveBtn);
 
-            var clearBtn = new Button(ClearCredentials) { text = "Clear Secrets" };
+            var clearBtn = new Button(ClearCredentials) { text = "Forget key" };
             clearBtn.AddToClassList("lp-action-btn");
             actions.Add(clearBtn);
 
-            var docBtn = new Button(() => Application.OpenURL(ApiDocsUrl)) { text = "API Docs" };
+            var docBtn = new Button(() => Application.OpenURL(ApiDocsUrl)) { text = "How to get the key" };
             docBtn.AddToClassList("lp-action-btn");
             actions.Add(docBtn);
 
@@ -171,8 +173,8 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         {
             if (storedNoticeLabel == null) return;
             storedNoticeLabel.text = LevelPlayApiCredentials.HasCredentials
-                ? $"Stored locally: Secret Key [{LevelPlayApiCredentials.Mask(LevelPlayApiCredentials.SecretKey)}] | Refresh Token [{LevelPlayApiCredentials.Mask(LevelPlayApiCredentials.RefreshToken)}]"
-                : "No credentials stored. Paste your Secret Key and Refresh Token above.";
+                ? $"Saved on this machine: Secret Key {LevelPlayApiCredentials.Mask(LevelPlayApiCredentials.SecretKey)}, Refresh Token {LevelPlayApiCredentials.Mask(LevelPlayApiCredentials.RefreshToken)}."
+                : "Nothing saved yet. Paste the Secret Key and the Refresh Token above.";
         }
 
         void SaveCredentialsOnly()
@@ -185,7 +187,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             secretField.value = "";
             refreshField.value = "";
             UpdateStoredNotice();
-            LevelPlayUIStyle.SetBadge(connectionBadge, LevelPlayApiCredentials.HasCredentials ? "Credentials Stored" : "Not Connected", LevelPlayApiCredentials.HasCredentials ? "ok" : "warn");
+            LevelPlayUIStyle.SetBadge(connectionBadge, LevelPlayApiCredentials.HasCredentials ? "Key saved" : "Not connected", LevelPlayApiCredentials.HasCredentials ? "ok" : "warn");
             Log("API credentials updated in local EditorPrefs.");
         }
 
@@ -195,7 +197,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             secretField.value = "";
             refreshField.value = "";
             UpdateStoredNotice();
-            LevelPlayUIStyle.SetBadge(connectionBadge, "Not Connected", "warn");
+            LevelPlayUIStyle.SetBadge(connectionBadge, "Not connected", "warn");
             Log("API credentials cleared from local EditorPrefs.");
         }
 
@@ -209,13 +211,13 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 return;
             }
 
-            LevelPlayUIStyle.SetBadge(connectionBadge, "Authenticating...", "info");
+            LevelPlayUIStyle.SetBadge(connectionBadge, "Connecting...", "info");
             Log("Connect: requesting authentication token...");
 
             var auth = await LevelPlayApiClient.AuthenticateAsync(LevelPlayApiCredentials.SecretKey, LevelPlayApiCredentials.RefreshToken);
             if (!auth.Ok)
             {
-                LevelPlayUIStyle.SetBadge(connectionBadge, "Auth Failed", "fail");
+                LevelPlayUIStyle.SetBadge(connectionBadge, "Connection failed", "fail");
                 Log($"Connect failed: {auth.Error}");
                 return;
             }
@@ -242,13 +244,14 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         VisualElement BuildApplicationsCard()
         {
             var card = LevelPlayUIStyle.CreateCard(
-                "Account Applications",
-                "Applications registered on your LevelPlay account. Click 'Apply Key to Prefab' to copy App Keys to the helper.");
+                "2. Apps in your account",
+                "The account app this game uses on each platform: the one whose App Key is on the prefab, else the one with the Player Settings bundle id. " +
+                "Compare every ID side by side in the Ad Units tab.");
 
             var actions = new VisualElement();
             actions.AddToClassList("lp-actions-row");
 
-            var fetchBtn = new Button(() => _ = FetchApplicationsAsync()) { text = "Refresh Apps List" };
+            var fetchBtn = new Button(() => _ = FetchApplicationsAsync()) { text = "Reload apps" };
             fetchBtn.AddToClassList("lp-action-btn");
             actions.Add(fetchBtn);
 
@@ -259,7 +262,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             card.Add(appsHost);
 
             // Collapsible Create App section
-            createSection = new Foldout { text = "Register New Application on Dashboard", value = false };
+            createSection = new Foldout { text = "Create a new app in the account", value = false };
             createSection.AddToClassList("lp-card");
             createSection.style.marginTop = 8;
 
@@ -309,7 +312,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             if (apps.Count == 0)
             {
-                appsHost.Add(new Label("No applications loaded yet. Click 'Connect & Sync Account' above."));
+                appsHost.Add(new Label("No apps loaded yet. Press 'Connect & load apps' above."));
                 return;
             }
 
@@ -330,7 +333,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             if (app == null)
             {
-                var missingLabel = new Label($"No matching {platform} application found on account.")
+                var missingLabel = new Label($"The account has no {platform} app.")
                 {
                     style = { flexGrow = 1, color = new Color(0.9f, 0.5f, 0.2f) }
                 };
@@ -350,14 +353,14 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                     var prop = so.FindProperty(propertyName);
                     bool matches = prop != null && string.Equals(prop.stringValue, app.appKey, StringComparison.OrdinalIgnoreCase);
 
-                    var badge = LevelPlayUIStyle.CreateBadge(matches ? "Applied to Prefab" : "Different in Prefab", matches ? "ok" : "warn");
+                    var badge = LevelPlayUIStyle.CreateBadge(matches ? "Same as prefab" : "Prefab differs", matches ? "ok" : "warn");
                     row.Add(badge);
 
                     if (!matches)
                     {
                         var applyBtn = new Button(() => ApplyAppKey(so, propertyName, app.appKey))
                         {
-                            text = "Apply Key"
+                            text = "Use this key"
                         };
                         applyBtn.AddToClassList("lp-action-btn");
                         applyBtn.style.marginLeft = 6;
@@ -387,31 +390,10 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             }
         }
 
-        LevelPlayApiClient.AppDto MatchApp(string platform)
-        {
-            var candidates = apps.Where(a => string.Equals(a.platform, platform, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (candidates.Count == 0) return null;
-
-            var expected = BundleIdFor(platform);
-            if (!string.IsNullOrEmpty(expected))
-            {
-                var exact = candidates.FirstOrDefault(a => string.Equals(a.bundleId, expected, StringComparison.OrdinalIgnoreCase));
-                if (exact != null) return exact;
-            }
-
-            return candidates.FirstOrDefault();
-        }
-
-        static string BundleIdFor(string platform)
-        {
-            try
-            {
-                return platform == "iOS"
-                    ? PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.iOS)
-                    : PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
-            }
-            catch { return ""; }
-        }
+        // The App Key already on the prefab wins over the bundle id: one project can ship several store
+        // listings by switching the bundle id in a build profile (e.g. a Free and a paid app).
+        static LevelPlayApiClient.AppDto MatchApp(string platform) =>
+            LevelPlayAccountSync.MatchApp(platform, LevelPlayHelperLocator.FindPreferred());
 
         void RenderCreateFields()
         {
@@ -428,7 +410,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             platformField.RegisterValueChangedCallback(e => newAppPlatform = e.newValue.ToString() == "iOS" ? "iOS" : "Android");
             host.Add(platformField);
 
-            var createBtn = new Button(CreateAppAsync) { text = "Submit New App to Dashboard" };
+            var createBtn = new Button(CreateAppAsync) { text = "Create app in the account..." };
             createBtn.AddToClassList("lp-action-btn");
             createBtn.AddToClassList("lp-action-btn--primary");
             createBtn.style.marginTop = 6;
@@ -442,6 +424,10 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 Log("Create App failed: name is required.");
                 return;
             }
+
+            if (!EditorUtility.DisplayDialog("Create LevelPlay app",
+                    $"Create the {newAppPlatform} app \"{newAppName.Trim()}\" in your LevelPlay account?", "Create", "Cancel"))
+                return;
 
             var req = new LevelPlayApiClient.AppRequest
             {
@@ -468,22 +454,21 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         VisualElement BuildAdUnitsCard()
         {
             var card = LevelPlayUIStyle.CreateCard(
-                "Ad Units & Formats (ironSource Dashboard)",
-                "Comparison of configured Ad Unit IDs between your local helper prefab and the remote LevelPlay dashboard.");
+                "3. Ad units in your account",
+                "Rewarded, interstitial and banner ad units of each app, next to the IDs on the prefab.");
 
             var actions = new VisualElement();
             actions.AddToClassList("lp-actions-row");
 
-            var fetchBtn = new Button(() => _ = FetchAdUnitsAsync()) { text = "Fetch Ad Units" };
+            var fetchBtn = new Button(() => _ = FetchAdUnitsAsync()) { text = "Reload ad units" };
             fetchBtn.AddToClassList("lp-action-btn");
             actions.Add(fetchBtn);
 
-            var createMissingBtn = new Button(CreateMissingAdUnits) { text = "Create Missing Units on Dashboard" };
+            var createMissingBtn = new Button(CreateMissingAdUnits) { text = "Create missing ad units..." };
             createMissingBtn.AddToClassList("lp-action-btn");
-            createMissingBtn.AddToClassList("lp-action-btn--primary");
             actions.Add(createMissingBtn);
 
-            var openUnitsBtn = new Button(() => Application.OpenURL(DashboardAdUnitsUrl)) { text = "Dashboard Ad Units" };
+            var openUnitsBtn = new Button(() => Application.OpenURL(DashboardAdUnitsUrl)) { text = "Open ad units website" };
             openUnitsBtn.AddToClassList("lp-action-btn");
             actions.Add(openUnitsBtn);
 
@@ -523,7 +508,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             if (unitsByApp.Count == 0)
             {
-                unitsHost.Add(new Label("No ad units fetched yet. Connect and click 'Fetch Ad Units'."));
+                unitsHost.Add(new Label("No ad units loaded yet. Press 'Connect & load apps' above."));
                 return;
             }
 
@@ -541,7 +526,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
                 if (!unitsByApp.TryGetValue(prefix, out var units) || units.Count == 0)
                 {
-                    unitsHost.Add(new Label($"No ad units registered on dashboard for {platName}."));
+                    unitsHost.Add(new Label($"The {platName} app has no ad units yet."));
                     continue;
                 }
 
@@ -558,21 +543,21 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
                     if (remote != null)
                     {
-                        var info = new Label($"Dashboard ID: {remote.mediationAdUnitId} ({remote.mediationAdUnitName})")
+                        var info = new Label($"{remote.mediationAdUnitId}  ({remote.mediationAdUnitName}{(remote.isPaused ? ", paused" : "")})")
                         {
                             style = { flexGrow = 1, color = new Color(0.85f, 0.85f, 0.85f) }
                         };
                         row.Add(info);
 
                         bool matches = !string.IsNullOrEmpty(localId) && string.Equals(localId, remote.mediationAdUnitId, StringComparison.OrdinalIgnoreCase);
-                        var badge = LevelPlayUIStyle.CreateBadge(matches ? "Matched Locally" : (string.IsNullOrEmpty(localId) ? "Not in Prefab" : "ID Mismatch"), matches ? "ok" : "warn");
+                        var badge = LevelPlayUIStyle.CreateBadge(matches ? "Same as prefab" : (string.IsNullOrEmpty(localId) ? "Empty on prefab" : "Prefab differs"), matches ? "ok" : "warn");
                         row.Add(badge);
 
                         if (!matches && !string.IsNullOrEmpty(remote.mediationAdUnitId))
                         {
                             var applyBtn = new Button(() => ApplyAdUnitId(prefix, format, remote.mediationAdUnitId))
                             {
-                                text = "Apply to Prefab"
+                                text = "Use this ID"
                             };
                             applyBtn.AddToClassList("lp-action-btn");
                             applyBtn.style.marginLeft = 6;
@@ -581,9 +566,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                     }
                     else
                     {
-                        var info = new Label("Missing on LevelPlay Dashboard") { style = { flexGrow = 1, color = new Color(0.9f, 0.5f, 0.2f) } };
+                        var info = new Label("Not created in the account") { style = { flexGrow = 1, color = new Color(0.9f, 0.5f, 0.2f) } };
                         row.Add(info);
-                        row.Add(LevelPlayUIStyle.CreateBadge("Missing", "fail"));
+                        row.Add(LevelPlayUIStyle.CreateBadge(string.IsNullOrEmpty(localId) ? "Not used" : "Missing", string.IsNullOrEmpty(localId) ? "info" : "fail"));
                     }
 
                     unitsHost.Add(row);
@@ -620,9 +605,27 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             if (targets.Count == 0)
             {
-                Log("Create Ad Units: please fetch applications first.");
+                Log("Create ad units: load the apps first.");
                 return;
             }
+
+            var plan = new List<string>();
+            foreach (var (prefix, app) in targets)
+            {
+                unitsByApp.TryGetValue(prefix, out var have);
+                foreach (var fmt in Formats.Where(f => have == null || !have.Any(e => string.Equals(e.adFormat, f, StringComparison.OrdinalIgnoreCase))))
+                    plan.Add($"- {app.appName} ({app.platform}): {fmt}");
+            }
+
+            if (plan.Count == 0)
+            {
+                Log("Create ad units: every format already exists.");
+                return;
+            }
+
+            if (!EditorUtility.DisplayDialog("Create LevelPlay ad units",
+                    "Create these ad units in your LevelPlay account?\n\n" + string.Join("\n", plan), "Create", "Cancel"))
+                return;
 
             foreach (var (prefix, app) in targets)
             {
@@ -688,8 +691,8 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         VisualElement BuildNetworksCard()
         {
             var card = LevelPlayUIStyle.CreateCard(
-                "Mediation Networks & Demand (ironSource + Unity Ads)",
-                "To maximize fill rate and auction competition, LevelPlay requires ironSource and Unity Ads to run concurrently.");
+                "4. Ad networks (ironSource + Unity Ads)",
+                "Each ad unit needs active network instances to fill. Running ironSource and Unity Ads together raises fill and competition.");
 
             // 1. Unity Ads Readiness Assessment Box
             unityAdsAuditHost = new VisualElement();
@@ -699,12 +702,12 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             // eCPM rate input
             var rateRow = new VisualElement();
             rateRow.AddToClassList("lp-field-row");
-            var rateLbl = new Label("Instance Rate (eCPM)") { style = { width = 160 } };
+            var rateLbl = new Label("New instance rate (eCPM)") { style = { width = 160 } };
             rateRow.Add(rateLbl);
             var rateField = new FloatField { value = instanceRate, style = { width = 120 } };
             rateField.RegisterValueChangedCallback(e => instanceRate = Mathf.Clamp(e.newValue, 0.01f, 3000f));
             rateRow.Add(rateField);
-            var rateTip = new Label("Min: $0.01 (required by API for non-bidding instances)") { style = { fontSize = 10, color = new Color(0.6f, 0.6f, 0.6f), marginLeft = 6 } };
+            var rateTip = new Label("Used only when an instance is created. Minimum $0.01.") { style = { fontSize = 10, color = new Color(0.6f, 0.6f, 0.6f), marginLeft = 6 } };
             rateRow.Add(rateTip);
             card.Add(rateRow);
 
@@ -713,30 +716,30 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             actions.AddToClassList("lp-actions-row");
 
             var enableDefaultBtn = new Button(EnableDefaultNetworks);
-            LevelPlayUIStyle.ApplyIconText(enableDefaultBtn, "⚡ Enable Default Networks (ironSource + UnityAds via API)");
+            LevelPlayUIStyle.ApplyIconText(enableDefaultBtn, "Turn on ironSource + Unity Ads...");
             enableDefaultBtn.AddToClassList("lp-action-btn");
             enableDefaultBtn.AddToClassList("lp-action-btn--primary");
             actions.Add(enableDefaultBtn);
 
             var openNetManagerBtn = new Button(OpenUnityNetworkManager);
-            LevelPlayUIStyle.ApplyIconText(openNetManagerBtn, "📦 Open Network Manager (Unity)");
+            LevelPlayUIStyle.ApplyIconText(openNetManagerBtn, "Open Network Manager");
             openNetManagerBtn.AddToClassList("lp-action-btn");
             actions.Add(openNetManagerBtn);
 
             var openDashboardNetworksBtn = new Button(() => Application.OpenURL(SdkNetworksUrl));
-            LevelPlayUIStyle.ApplyIconText(openDashboardNetworksBtn, "🌐 Open SDK Networks (Dashboard)");
+            LevelPlayUIStyle.ApplyIconText(openDashboardNetworksBtn, "Open networks website");
             openDashboardNetworksBtn.tooltip = "Direct link: " + SdkNetworksUrl;
             openDashboardNetworksBtn.AddToClassList("lp-action-btn");
             actions.Add(openDashboardNetworksBtn);
 
             var openDashboardUnitsBtn = new Button(() => Application.OpenURL(DashboardAdUnitsUrl));
-            LevelPlayUIStyle.ApplyIconText(openDashboardUnitsBtn, "🌐 Open Instances (Dashboard)");
+            LevelPlayUIStyle.ApplyIconText(openDashboardUnitsBtn, "Open instances website");
             openDashboardUnitsBtn.tooltip = "Direct link: " + DashboardAdUnitsUrl;
             openDashboardUnitsBtn.AddToClassList("lp-action-btn");
             actions.Add(openDashboardUnitsBtn);
 
             var inspectInstancesBtn = new Button(() => _ = FetchInstancesAsync());
-            LevelPlayUIStyle.ApplyIconText(inspectInstancesBtn, "🔍 Inspect Detailed Instances");
+            LevelPlayUIStyle.ApplyIconText(inspectInstancesBtn, "Load instances");
             inspectInstancesBtn.AddToClassList("lp-action-btn");
             actions.Add(inspectInstancesBtn);
 
@@ -764,7 +767,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             auditBox.AddToClassList("lp-callout--info");
             auditBox.style.marginBottom = 10;
 
-            var title = new Label("📋 Step-by-Step Guide: Unity Ads & LevelPlay Integration")
+            var title = new Label("Unity Ads setup, step by step")
             {
                 style = { fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, marginBottom = 6, color = new Color(0.95f, 0.95f, 0.95f) }
             };
@@ -1124,13 +1127,13 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         VisualElement BuildVerificationCard()
         {
             var card = LevelPlayUIStyle.CreateCard(
-                "Cross-Verification Report (Account vs Project)",
-                "Cross-checks local helper prefab against cloud state to find mismatching App Keys, paused ad units or missing networks.");
+                "5. Game vs account check",
+                "Compares the prefab with the loaded account data: wrong App Keys, unknown or paused ad units, ad units without networks. The Overview tab shows the same result.");
 
             var actions = new VisualElement();
             actions.AddToClassList("lp-actions-row");
 
-            var verifyBtn = new Button(RunLocalVerifier) { text = "Re-Run Verifier" };
+            var verifyBtn = new Button(RunLocalVerifier) { text = "Check again" };
             verifyBtn.AddToClassList("lp-action-btn");
             actions.Add(verifyBtn);
 
@@ -1154,10 +1157,10 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             if (report == null) return;
 
             var banner = new Label(report.Errors > 0
-                ? $"VERIFICATION FAILED: {report.Errors} error(s), {report.Warnings} warning(s)"
+                ? $"{report.Errors} problem(s) and {report.Warnings} warning(s): the game does not match the account"
                 : report.Warnings > 0
-                    ? $"VERIFICATION PASSED WITH WARNINGS: {report.Warnings} warning(s)"
-                    : $"ALL CHECKS PASSED: {report.OkCount} valid items. Configuration is healthy!");
+                    ? $"Matches the account, with {report.Warnings} warning(s)"
+                    : $"Matches the account ({report.OkCount} check(s) OK).");
             banner.style.fontSize = 11.5f;
             banner.style.unityFontStyleAndWeight = FontStyle.Bold;
             banner.style.color = report.Errors > 0 ? new Color(0.9f, 0.3f, 0.3f) : report.Warnings > 0 ? new Color(1f, 0.7f, 0.2f) : new Color(0.3f, 0.8f, 0.4f);
@@ -1189,20 +1192,20 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         VisualElement BuildActivityCard()
         {
             var card = LevelPlayUIStyle.CreateCard(
-                "Activity History & Logs",
-                "Real-time chronological log of all API operations, requests, responses, and network validations.");
+                "Activity log",
+                "Every request this tab sent to the LevelPlay account and its answer.");
 
-            logFoldout = new Foldout { text = "View Activity Log", value = true };
+            logFoldout = new Foldout { text = "Show log", value = false };
             logFoldout.style.marginTop = 4;
 
             var logActions = new VisualElement();
             logActions.AddToClassList("lp-actions-row");
 
-            var clearBtn = new Button(ClearLog) { text = "Clear Log" };
+            var clearBtn = new Button(ClearLog) { text = "Clear" };
             clearBtn.AddToClassList("lp-action-btn");
             logActions.Add(clearBtn);
 
-            var copyBtn = new Button(CopyLog) { text = "Copy Log" };
+            var copyBtn = new Button(CopyLog) { text = "Copy" };
             copyBtn.AddToClassList("lp-action-btn");
             logActions.Add(copyBtn);
 
