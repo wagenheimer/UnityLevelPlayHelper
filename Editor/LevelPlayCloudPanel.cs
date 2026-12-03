@@ -23,7 +23,6 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         const string DashboardHomeUrl = "https://platform.ironsrc.com/partners/next/";
         const string ApiDocsUrl = "https://docs.unity.com/en-us/grow/levelplay/platform/api/api-authentication";
 
-        static readonly string[] DefaultNetworks = { "ironSource", "unityAds" };
         static readonly string[] Formats = { "rewarded", "interstitial", "banner" };
 
         public VisualElement Root { get; }
@@ -56,9 +55,6 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         string newStoreUrl = "";
         string newTaxonomy = "puzzle";
         bool newCoppa;
-
-        float instanceRate = 0.01f;
-        bool networksJustEnabled;
 
         Foldout logFoldout;
         VisualElement logHost;
@@ -699,24 +695,14 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             card.Add(unityAdsAuditHost);
             RenderUnityAdsReadinessBox();
 
-            // eCPM rate input
-            var rateRow = new VisualElement();
-            rateRow.AddToClassList("lp-field-row");
-            var rateLbl = new Label("New instance rate (eCPM)") { style = { width = 160 } };
-            rateRow.Add(rateLbl);
-            var rateField = new FloatField { value = instanceRate, style = { width = 120 } };
-            rateField.RegisterValueChangedCallback(e => instanceRate = Mathf.Clamp(e.newValue, 0.01f, 3000f));
-            rateRow.Add(rateField);
-            var rateTip = new Label("Used only when an instance is created. Minimum $0.01.") { style = { fontSize = 10, color = new Color(0.6f, 0.6f, 0.6f), marginLeft = 6 } };
-            rateRow.Add(rateTip);
-            card.Add(rateRow);
-
             // Action Buttons
             var actions = new VisualElement();
             actions.AddToClassList("lp-actions-row");
 
-            var enableDefaultBtn = new Button(EnableDefaultNetworks);
-            LevelPlayUIStyle.ApplyIconText(enableDefaultBtn, "Turn on ironSource + Unity Ads...");
+            var enableDefaultBtn = new Button(SetUpUnityAds);
+            LevelPlayUIStyle.ApplyIconText(enableDefaultBtn, "Set up Unity Ads...");
+            enableDefaultBtn.tooltip = "Creates the missing Unity Ads bidding instances (UnityAds_Rewarded / UnityAds_Interstitial, BP_* placements), " +
+                                       "fixes a wrong Game ID and adds ironSource + Unity Ads to the mediation groups. Shows every change and asks first.";
             enableDefaultBtn.AddToClassList("lp-action-btn");
             enableDefaultBtn.AddToClassList("lp-action-btn--primary");
             actions.Add(enableDefaultBtn);
@@ -833,8 +819,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             var step3Hint = new Label(
                 "   • In Monetize > Setup > Instances (or Mediation Management): Select your app.\n" +
-                "   • Enter your Unity Game ID (from cloud.unity.com > Monetization > Apps).\n" +
-                "   • Add an instance for each format: Name = 'UnityAds_Rewarded', Placement ID = 'Rewarded_iOS' / 'Rewarded_Android', Status = Active.");
+                "   • Put the Unity Ads Game ID on the prefab (Ad Units tab). " + LevelPlayUnityAds.GameIdHelp + "\n" +
+                "   • Create the placements BP_Rewarded_<Android|iOS> and BP_Interstitial_<Android|iOS> in " + LevelPlayUnityAds.PlacementsHelp + ".\n" +
+                "   • Press 'Set up Unity Ads...': it creates the UnityAds_Rewarded / UnityAds_Interstitial bidders and adds them to the mediation groups.");
             step3Hint.style.fontSize = 10.5f;
             step3Hint.style.color = new Color(0.75f, 0.75f, 0.75f);
             step3Hint.style.marginBottom = 6;
@@ -883,9 +870,14 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             {
                 if (target.Item2 == null) continue;
                 var (res, instances) = await LevelPlayApiClient.GetInstancesAsync(target.Item2.appKey);
+                var (groupsRes, groups) = await LevelPlayApiClient.GetGroupsAsync(target.Item2.appKey);
+                if (groupsRes.Ok) LevelPlayCloudCache.SetGroups(target.Item2.appKey, groups);
+                else Log($"Failed fetching mediation groups for {target.Item2.appName}: {groupsRes.Error}");
+
                 if (res.Ok)
                 {
                     instancesByApp[target.Item1] = instances;
+                    LevelPlayCloudCache.SetInstances(target.Item2.appKey, instances);
                     Log($"Instances fetched for {target.Item2.appName}: {instances.Count} instance(s).");
                 }
                 else
@@ -1027,96 +1019,17 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             }
         }
 
-        void EnableDefaultNetworks()
+        async void SetUpUnityAds()
         {
-            var targets = new[] { ("android", androidApp), ("ios", iosApp) }
-                .Where(t => t.Item2 != null && unitsByApp.ContainsKey(t.Item1))
-                .ToList();
-
-            if (targets.Count == 0)
+            var helper = LevelPlayHelperLocator.FindPreferred();
+            if (helper == null)
             {
-                Log("Enable networks skipped: fetch ad units first.");
+                Log("Set up Unity Ads skipped: no LevelPlayHelper in the project.");
                 return;
             }
 
-            if (!EditorUtility.DisplayDialog("Enable Default Networks",
-                "Do you want to create/activate ironSource and Unity Ads instances for all active formats?\n\n" +
-                "If Unity Ads instances fail to create, ensure the Unity Ads network is configured with your Game ID in the ironSource dashboard (Monetize > Setup > Networks).",
-                "Enable", "Cancel"))
-                return;
-
-            _ = EnableDefaultNetworksAsync(targets);
-        }
-
-        async Task EnableDefaultNetworksAsync(List<(string prefix, LevelPlayApiClient.AppDto app)> targets)
-        {
-            Log("Enable Default Networks: starting process...");
-            int activated = 0;
-            int created = 0;
-
-            foreach (var (prefix, app) in targets)
-            {
-                var (read, instances) = await LevelPlayApiClient.GetInstancesAsync(app.appKey);
-                if (!read.Ok)
-                {
-                    Log($"Could not read instances for {app.appName}: {read.Error}");
-                    continue;
-                }
-
-                var toActivate = new List<LevelPlayApiClient.InstanceUpdate>();
-                var toCreate = new List<LevelPlayApiClient.InstanceRequest>();
-
-                foreach (var unit in unitsByApp[prefix])
-                {
-                    var format = (unit.adFormat ?? "").ToLowerInvariant();
-                    if (format != "rewarded" && format != "interstitial" && format != "banner") continue;
-                    if (string.IsNullOrEmpty(HelperAdUnitId(prefix, format))) continue;
-
-                    foreach (var network in DefaultNetworks)
-                    {
-                        var existing = instances.FirstOrDefault(i =>
-                            string.Equals(i.adFormat, unit.adFormat, StringComparison.OrdinalIgnoreCase) &&
-                            string.Equals(i.networkName, network, StringComparison.OrdinalIgnoreCase));
-
-                        if (existing != null)
-                        {
-                            if (!existing.isLive)
-                                toActivate.Add(new LevelPlayApiClient.InstanceUpdate { instanceId = existing.instanceId, isLive = true });
-                        }
-                        else
-                        {
-                            toCreate.Add(new LevelPlayApiClient.InstanceRequest
-                            {
-                                instanceName = "LevelPlayHelper-" + network,
-                                networkName = network,
-                                adFormat = unit.adFormat,
-                                isBidder = false,
-                                isLive = true,
-                                rate = instanceRate
-                            });
-                        }
-                    }
-                }
-
-                if (toActivate.Count > 0)
-                {
-                    Log($"Activating {toActivate.Count} existing instance(s) on {app.appName}...");
-                    var actRes = await LevelPlayApiClient.UpdateInstancesAsync(app.appKey, toActivate);
-                    if (actRes.Ok) activated += toActivate.Count;
-                    else Log($"Activation error: {actRes.Error}");
-                }
-
-                if (toCreate.Count > 0)
-                {
-                    Log($"Creating {toCreate.Count} instance(s) with rate ${instanceRate:0.00} on {app.appName}...");
-                    var createRes = await LevelPlayApiClient.CreateInstancesAsync(app.appKey, toCreate);
-                    if (createRes.Ok) created += toCreate.Count;
-                    else Log($"Create instances response: {createRes.Error}");
-                }
-            }
-
-            networksJustEnabled = true;
-            Log($"Enable networks complete: {activated} activated, {created} created. Re-fetching...");
+            Log("Set up Unity Ads: reading the account...");
+            await LevelPlayUnityAdsSetup.RunInteractiveAsync(helper, Log);
             await FullSyncAsync();
         }
 

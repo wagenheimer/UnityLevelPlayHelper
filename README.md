@@ -136,7 +136,8 @@ Open **Tools > Wagenheimer > Level Play Helper > LevelPlay Manager...**. The sam
 ### LevelPlay Account
 1. **Connect** with the Secret Key and Refresh Token from *My Account > API* (saved in EditorPrefs only).
 2. **Apps** and 3. **Ad units** in the account, with "Use this key/ID" buttons.
-4. **Ad networks**: ironSource + Unity Ads status per ad unit, with the Unity Ads setup steps.
+4. **Ad networks**: ironSource + Unity Ads status per ad unit, the Unity Ads setup steps and **Set up Unity Ads...**
+   (see [Step 3](#step-3-game-id-placements-and-instances-per-app)).
 5. **Game vs account check** (the same result the Overview shows).
 
 Reading never changes the account. Creating an app, ad units or network instances always asks first.
@@ -169,23 +170,52 @@ flowchart LR
 3. ⚠️ **IMPORTANT**: Turn **OFF** the toggle for **Bidder auto-setup**. *(The new Unity Cloud dashboard uses manual instance mapping; keeping auto-setup on will produce an error).*
 4. Click **Save**.
 
-### Step 3: Configure App Instances & Placements (Per-App)
-1. In the helper, click **Open Instances** (navigates to [`https://platform.ironsrc.com/partners/next/mediation/instances/`](https://platform.ironsrc.com/partners/next/mediation/instances/)).
-2. Select your app (iOS or Android).
-3. Enter your **Game ID** from the [Unity Cloud Dashboard](https://cloud.unity.com/) (**Monetization > Apps**).
-4. Click **+ Add instance** for each ad format:
-   - **Rewarded**: Name = `UnityAds_Rewarded` | Placement ID = `Rewarded_iOS` (or `Rewarded_Android`) | Status = **Active**.
-   - **Interstitial**: Name = `UnityAds_Interstitial` | Placement ID = `Interstitial_iOS` (or `Interstitial_Android`) | Status = **Active**.
-   - **Banner**: Name = `UnityAds_Banner` | Placement ID = `Banner_iOS` (or `Banner_Android`) | Status = **Active**.
-5. Click **Save**.
+### Step 3: Game ID, placements and instances (per app)
 
-### Step 4: Real-Time Live Verification
-1. Return to the **LevelPlay Account** tab in Unity.
-2. Click **Fetch & Verify Setup** (or **Load instances**).
-3. The real-time table will audit all instances:
-   - `ironSource: LIVE`
-   - `Unity Ads: LIVE (UnityAds_Rewarded)`
-   - `[✓ Synced to Prefab]`
+1. **Find the right Game ID.** Unity Cloud > Apps > *your app* > **Monetization** tab > **Game ID**: the same number shown
+   beside the placements in Monetization > Placements (one per platform, digits only, e.g. `3658283`).
+   Do **not** use:
+   - the **"MMP settings" Game ID** under User Acquisition (`8002xxxxx`);
+   - the Game ID shown in the **"Complete app integration"** dialog;
+   - the **Unity Cloud project ID** (a UUID such as `88b78abb-...`).
+
+   A wrong Game ID never errors: Unity Ads simply never fills and only ironSource serves. The checker reports a UUID or an
+   `8002xxxxx` value as an error.
+2. Put it on the prefab: **Ad Units** tab > *platform* > **Unity Ads Game ID** (`androidUnityAdsGameId` / `iosUnityAdsGameId`).
+3. Create the placements in **Unity Cloud > Monetization > Placements > Create placement**: `BP_Rewarded_Android`,
+   `BP_Interstitial_Android`, `BP_Rewarded_iOS`, `BP_Interstitial_iOS`. The LevelPlay API cannot create placements.
+4. Press **Set up Unity Ads...** (LevelPlay Account tab, or the action on the Overview's *Dashboard cross-check*). It reads
+   the account, lists every change, and only writes after you confirm:
+   - fixes a wrong Game ID on **all** Unity Ads instances of the app in one request (LevelPlay requires the same app
+     config on every instance of a network, otherwise `ERR-1401`);
+   - turns Unity Ads instances live and sets the `BP_*` placement when it differs;
+   - creates the missing bidders `UnityAds_Rewarded` / `UnityAds_Interstitial`;
+   - adds ironSource + Unity Ads to each ad unit's mediation group (the group's instance list is replaced, so the ids
+     already there are always resent).
+
+### Step 4: Verification
+
+The **Overview** (*Dashboard cross-check*) and the **LevelPlay Account** tab (*Game vs account check*) fail when, for any
+rewarded or interstitial ad unit on the prefab:
+
+- there is no `unityAds` instance, or it is not live;
+- the Unity Ads Game ID in the dashboard is not a plain number (a UUID, an `8002xxxxx` MMP id), differs between
+  instances, or differs from the Game ID on the prefab;
+- the instance's placement is not `BP_<Rewarded|Interstitial>_<Android|iOS>`;
+- the instance is not in the ad unit's mediation group, or the group has no instances at all.
+
+### From the command line
+
+The same check and setup can run from a script, e.g. with the Unity CLI against an open Editor:
+
+```
+unity command script eval --code "return await Wagenheimer.LevelPlayHelper.Editor.LevelPlayUnityAdsCommands.CheckAsync();"
+unity command script eval --code "return await Wagenheimer.LevelPlayHelper.Editor.LevelPlayUnityAdsCommands.PlanAsync();"
+unity command script eval --code "return await Wagenheimer.LevelPlayHelper.Editor.LevelPlayUnityAdsCommands.SetupAsync();"
+```
+
+`CheckAsync` and `PlanAsync` only read the account (`PlanAsync` is the dry run of the setup). `SetupAsync` shows the
+confirmation dialog in the Editor before writing. The API credentials stay in EditorPrefs and are never printed.
 
 ---
 
@@ -207,6 +237,7 @@ Selecting any `LevelPlayHelper` (or your custom subclass) in the Unity hierarchy
 | `androidInterstitialAdUnitId` / `iosInterstitialAdUnitId` | string | `""` | Interstitial Ad Unit ID (empty = disabled). |
 | `androidRewardedAdUnitId` / `iosRewardedAdUnitId` | string | `""` | Rewarded Ad Unit ID (empty = disabled). |
 | `androidBannerAdUnitId` / `iosBannerAdUnitId` | string | `""` | Banner Ad Unit ID (empty = disabled). |
+| `androidUnityAdsGameId` / `iosUnityAdsGameId` | string | `""` | Editor only. Unity Ads **Monetization** Game ID (Unity Cloud > Apps > app > Monetization tab). Used by the checker and Set up Unity Ads; not the MMP Game ID (`8002xxxxx`) nor the project UUID. |
 | `bannerPosition` | `BannerPositionPreset` | `BottomCenter` | One of 9 standard LevelPlay banner positions. |
 | `adsConfig` | `AdsConfiguration` | — | Cadence intervals and reduction thresholds. |
 | `consentConfig` | `ConsentConfiguration` | - | GDPR, CCPA/CPRA, and COPPA compliance flags. |
@@ -396,7 +427,7 @@ In the Unity Editor and Development Builds, tap the **ADS DBG** button or press 
 
 Before building for release:
 - [ ] Open **LevelPlay Manager > Overview** and make sure it says *Ready* (no items under To do).
-- [ ] Verify both **ironSource** and **Unity Ads** are marked `LIVE` in the LevelPlay Account tab.
+- [ ] Verify both **ironSource** and **Unity Ads** are marked `LIVE` in the LevelPlay Account tab, and the *Dashboard cross-check* has no Unity Ads error (Game ID, `BP_*` placements, mediation groups).
 - [ ] Ensure **Enable Test Suite** is disabled.
 - [ ] Confirm real App Keys and Ad Unit IDs are entered (no placeholders).
 - [ ] Verify native dependencies resolved (`Assets > External Dependency Manager > Android/iOS Resolver`).

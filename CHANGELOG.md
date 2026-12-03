@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Unity Ads verification in the setup checker (Overview *Dashboard cross-check* and the LevelPlay Account tab): every
+  rewarded/interstitial ad unit needs a live `unityAds` instance with a numeric Monetization Game ID (UUIDs and `8002xxxxx`
+  MMP ids are errors), the same Game ID as the prefab, the `BP_<Format>_<Platform>` placement, and membership in the ad
+  unit's mediation group; empty mediation groups are flagged too
+- `androidUnityAdsGameId` / `iosUnityAdsGameId` on `LevelPlayHelper` (editor-only data) with a field in the Ad Units tab
+- **Set up Unity Ads...**: plans, confirms, then fixes the Game ID on all Unity Ads instances in one PUT, creates the
+  missing `UnityAds_Rewarded` / `UnityAds_Interstitial` bidders and adds ironSource + Unity Ads to the mediation groups
+- `LevelPlayUnityAdsCommands.CheckAsync` / `PlanAsync` (dry run) / `SetupAsync` for `unity command script eval`
+- API client: mediation groups (GET/PUT `levelPlay/groups/v4`), `appConfig1` / `instanceConfig1` / `groups` on instances
+
+### Removed
+- "Turn on ironSource + Unity Ads" and its eCPM rate field: it created non-bidding `LevelPlayHelper-<network>` instances
+  without a Game ID or placement
+
 ## [2.25.0] - 2026-12-02
 
 ### Added

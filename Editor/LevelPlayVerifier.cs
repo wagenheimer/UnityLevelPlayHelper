@@ -10,9 +10,10 @@ namespace Wagenheimer.LevelPlayHelper.Editor
     /// Cross-checks the credentials configured on the helper against the account state pulled from
     /// the LevelPlay API. Shared by the Cloud tab (Verify button) and the checklist, so both report
     /// the same findings. It can only confirm what the API exposes: whether an Ad Unit ID belongs
-    /// to the app, is not paused, uses the right format, and has an active network.
+    /// to the app, is not paused, uses the right format, and has an active network; and (partial file
+    /// LevelPlayVerifier.UnityAds.cs) whether Unity Ads serves every rewarded/interstitial ad unit.
     /// </summary>
-    internal static class LevelPlayVerifier
+    internal static partial class LevelPlayVerifier
     {
         internal enum Level
         {
@@ -27,6 +28,8 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             public string Platform = "";
             public string Format = "";
             public string Text = "";
+            /// <summary>Raised by the Unity Ads checks (fixable with Set up Unity Ads).</summary>
+            public bool UnityAds;
         }
 
         internal sealed class Report
@@ -101,6 +104,8 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                     Text = $"{label} App Key {Mask(appKey)} is valid ({app.appName})."
                 });
 
+                VerifyUnityAds(report, helper, label, prefix, app);
+
                 var units = LevelPlayCloudCache.UnitsFor(appKey);
                 if (units == null)
                 {
@@ -166,7 +171,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                             Level = Level.Warning,
                             Platform = label,
                             Format = format,
-                            Text = $"{label} {format}: active and valid, but the ad unit has NO active network - no demand, it will not fill. Use Enable default networks."
+                            Text = $"{label} {format}: active and valid, but the ad unit has NO active network - no demand, it will not fill. Press Set up Unity Ads."
                         });
                         continue;
                     }

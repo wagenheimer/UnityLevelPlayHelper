@@ -240,6 +240,8 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                     unit != null ? unit.mediationAdUnitName + (unit.isPaused ? " (paused)" : "") : null);
             }
 
+            AddUnityAdsGameIdRow(card, prefix, hasAccount, app);
+
             if (hasAccount && mismatches.Count > 0)
             {
                 var actions = new VisualElement();
@@ -419,6 +421,103 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             input.RegisterValueChangedCallback(_ => Validate());
             validators.Add(Validate);
+        }
+
+        /// <summary>
+        /// The Unity Ads Monetization Game ID the checker and Set up Unity Ads compare the dashboard against.
+        /// No "Use" button on purpose: the account value is the one that has been wrong (a project UUID, an MMP Game ID).
+        /// </summary>
+        void AddUnityAdsGameIdRow(VisualElement card, string prefix, bool hasAccount, LevelPlayApiClient.AppDto app)
+        {
+            var prop = serializedObject.FindProperty(LevelPlayUnityAds.GameIdProperty(prefix));
+            if (prop == null) return;
+
+            var row = new VisualElement();
+            row.AddToClassList("lp-map-row");
+            var name = Cell("Unity Ads Game ID", "lp-map-name");
+            name.tooltip = LevelPlayUnityAds.GameIdHelp;
+            row.Add(name);
+
+            var gameCell = new VisualElement();
+            gameCell.AddToClassList("lp-map-game");
+            gameCell.style.flexDirection = FlexDirection.Row;
+            gameCell.style.alignItems = Align.Center;
+
+            var input = new TextField { tooltip = LevelPlayUnityAds.GameIdHelp };
+            input.AddToClassList("lp-field-input");
+            input.style.flexGrow = 1;
+            input.BindProperty(prop);
+            gameCell.Add(input);
+
+            var status = new Label("●");
+            status.AddToClassList("lp-field-status");
+            gameCell.Add(status);
+            row.Add(gameCell);
+
+            var dashboard = DashboardGameIds(app);
+            if (hasAccount)
+            {
+                var text = dashboard == null ? "instances not loaded"
+                    : dashboard.Count == 0 ? "no Unity Ads instance"
+                    : string.Join(", ", dashboard);
+                var accountLabel = Cell(text, "lp-map-account");
+                if (dashboard == null || dashboard.Count == 0) accountLabel.AddToClassList("lp-map-account--missing");
+                accountLabel.tooltip = "Game ID (appConfig1) of the Unity Ads instances in the LevelPlay dashboard.";
+                row.Add(accountLabel);
+                row.Add(Cell("", "lp-map-action"));
+            }
+
+            var help = new Label();
+            help.AddToClassList("lp-map-help");
+
+            var wrapper = new VisualElement();
+            wrapper.Add(row);
+            wrapper.Add(help);
+            card.Add(wrapper);
+
+            void Validate()
+            {
+                var value = (input.value ?? "").Trim();
+                var problems = new List<string>();
+
+                if (value.Length == 0)
+                {
+                    SetStatus(status, "!", Warn);
+                    problems.Add("Empty: the checker cannot confirm the Game ID in the dashboard. " + LevelPlayUnityAds.GameIdHelp);
+                }
+                else
+                {
+                    var problem = LevelPlayUnityAds.DescribeGameIdProblem(value);
+                    if (problem != null) problems.Add("This value " + problem + ". " + LevelPlayUnityAds.GameIdHelp);
+                    SetStatus(status, problem == null ? "✓" : "!", problem == null ? Ok : Fail);
+                }
+
+                foreach (var config in dashboard ?? new List<string>())
+                {
+                    var dashboardProblem = LevelPlayUnityAds.DescribeGameIdProblem(config);
+                    if (dashboardProblem != null)
+                        problems.Add("The LevelPlay dashboard is WRONG: its Game ID " + dashboardProblem + ". Fix it with Set up Unity Ads in the Account tab.");
+                    else if (value.Length > 0 && config != value)
+                        problems.Add($"The LevelPlay dashboard has {config}, different from this value. Fix it with Set up Unity Ads in the Account tab.");
+                }
+
+                row.EnableInClassList("lp-map-row--mismatch", problems.Count > 0 && value.Length > 0);
+                help.text = string.Join("\n", problems);
+                help.style.display = problems.Count == 0 ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+
+            input.RegisterValueChangedCallback(_ => Validate());
+            validators.Add(Validate);
+        }
+
+        static List<string> DashboardGameIds(LevelPlayApiClient.AppDto app)
+        {
+            var instances = app != null ? LevelPlayCloudCache.InstancesFor(app.appKey) : null;
+            return instances?
+                .Where(LevelPlayUnityAds.IsUnityAds)
+                .Select(i => (i.appConfig1 ?? "").Trim())
+                .Distinct()
+                .ToList();
         }
 
         void ApplyValues(List<(SerializedProperty prop, string value)> values)

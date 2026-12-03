@@ -193,6 +193,22 @@ namespace Wagenheimer.LevelPlayHelper
         [SerializeField] private string iosRewardedAdUnitId = "";
         [SerializeField] private string iosBannerAdUnitId = "";
 
+        // Editor-only data: read by the setup checker and the Unity Ads auto-setup, never by the SDK
+        // (the adapter gets the Game ID from the LevelPlay dashboard at init).
+        private const string UnityAdsGameIdTooltip =
+            "Unity Ads MONETIZATION Game ID (digits only). Unity Cloud > Apps > <your app> > Monetization tab > Game ID " +
+            "- the same number shown beside the placements in Monetization > Placements. " +
+            "NOT the 'MMP settings' Game ID under User Acquisition (8002xxxxx), NOT the Game ID in the " +
+            "'Complete app integration' dialog, and NOT the Unity Cloud project ID (a UUID).";
+
+        [Header("Unity Ads (alongside ironSource) - Monetization Game ID")]
+#pragma warning disable 0414 // read by the editor tooling through SerializedObject only
+        [Tooltip(UnityAdsGameIdTooltip)]
+        [SerializeField] private string androidUnityAdsGameId = "";
+        [Tooltip(UnityAdsGameIdTooltip)]
+        [SerializeField] private string iosUnityAdsGameId = "";
+#pragma warning restore 0414
+
         [Header("Banner")]
         [SerializeField] private BannerPositionPreset bannerPosition = BannerPositionPreset.BottomCenter;
 

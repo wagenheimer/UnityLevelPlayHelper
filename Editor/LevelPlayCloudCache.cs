@@ -5,7 +5,8 @@ using System.Linq;
 namespace Wagenheimer.LevelPlayHelper.Editor
 {
     /// <summary>
-    /// Last account state pulled from the LevelPlay API (applications + their ad units). The Cloud
+    /// Last account state pulled from the LevelPlay API (applications, their ad units, mediation
+    /// instances and mediation groups). The Cloud
     /// tab fills it on every fetch; the checklist reads it to cross-check the local credentials
     /// against the dashboard without issuing new HTTP calls on every refresh.
     /// </summary>
@@ -14,6 +15,10 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         static readonly List<LevelPlayApiClient.AppDto> apps = new List<LevelPlayApiClient.AppDto>();
         static readonly Dictionary<string, List<LevelPlayApiClient.AdUnitDto>> unitsByAppKey =
             new Dictionary<string, List<LevelPlayApiClient.AdUnitDto>>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, List<LevelPlayApiClient.InstanceDto>> instancesByAppKey =
+            new Dictionary<string, List<LevelPlayApiClient.InstanceDto>>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, List<LevelPlayApiClient.GroupDto>> groupsByAppKey =
+            new Dictionary<string, List<LevelPlayApiClient.GroupDto>>(StringComparer.OrdinalIgnoreCase);
 
         public static IReadOnlyList<LevelPlayApiClient.AppDto> Apps => apps;
 
@@ -36,10 +41,40 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             LastFetchUtc = DateTime.UtcNow;
         }
 
+        public static void SetInstances(string appKey, IEnumerable<LevelPlayApiClient.InstanceDto> instances)
+        {
+            if (string.IsNullOrEmpty(appKey)) return;
+            instancesByAppKey[appKey] = instances?.ToList() ?? new List<LevelPlayApiClient.InstanceDto>();
+        }
+
+        public static void SetGroups(string appKey, IEnumerable<LevelPlayApiClient.GroupDto> groups)
+        {
+            if (string.IsNullOrEmpty(appKey)) return;
+            groupsByAppKey[appKey] = groups?.ToList() ?? new List<LevelPlayApiClient.GroupDto>();
+        }
+
+        /// <summary>Drops the instances and groups of an app so the checker reports them as not loaded instead of stale.</summary>
+        public static void ForgetDetails(string appKey)
+        {
+            if (string.IsNullOrEmpty(appKey)) return;
+            instancesByAppKey.Remove(appKey);
+            groupsByAppKey.Remove(appKey);
+        }
+
+        /// <summary>Mediation instances of an app, or null when they were not fetched.</summary>
+        public static List<LevelPlayApiClient.InstanceDto> InstancesFor(string appKey) =>
+            !string.IsNullOrEmpty(appKey) && instancesByAppKey.TryGetValue(appKey, out var list) ? list : null;
+
+        /// <summary>Mediation groups of an app, or null when they were not fetched.</summary>
+        public static List<LevelPlayApiClient.GroupDto> GroupsFor(string appKey) =>
+            !string.IsNullOrEmpty(appKey) && groupsByAppKey.TryGetValue(appKey, out var list) ? list : null;
+
         public static void Clear()
         {
             apps.Clear();
             unitsByAppKey.Clear();
+            instancesByAppKey.Clear();
+            groupsByAppKey.Clear();
             LastFetchUtc = default;
         }
 

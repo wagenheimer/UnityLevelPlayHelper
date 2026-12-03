@@ -9,7 +9,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 {
     /// <summary>
     /// Read-only account sync shared by the Ad Units tab, the Overview checklist and the Account tab:
-    /// pulls the applications and their ad units into <see cref="LevelPlayCloudCache"/>.
+    /// pulls the applications and their ad units, mediation instances and groups into <see cref="LevelPlayCloudCache"/>.
     /// Never creates or changes anything in the LevelPlay account.
     /// </summary>
     internal static class LevelPlayAccountSync
@@ -57,11 +57,8 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
                 foreach (var key in wanted)
                 {
-                    var (unitsResult, units) = await LevelPlayApiClient.GetAdUnitsAsync(key);
-                    if (unitsResult.Ok)
-                        LevelPlayCloudCache.SetUnits(key, units);
-                    else
-                        LastError = unitsResult.Error;
+                    var error = await FetchAppDetailsAsync(key);
+                    if (!string.IsNullOrEmpty(error)) LastError = error;
                 }
 
                 return string.IsNullOrEmpty(LastError);
@@ -76,6 +73,30 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 IsBusy = false;
                 Synced?.Invoke();
             }
+        }
+
+        /// <summary>
+        /// Fetches the ad units, mediation instances and mediation groups of one app into the cache.
+        /// Returns the first error, or an empty string.
+        /// </summary>
+        public static async Task<string> FetchAppDetailsAsync(string appKey)
+        {
+            var error = "";
+            LevelPlayCloudCache.ForgetDetails(appKey);
+
+            var (unitsResult, units) = await LevelPlayApiClient.GetAdUnitsAsync(appKey);
+            if (unitsResult.Ok) LevelPlayCloudCache.SetUnits(appKey, units);
+            else error = unitsResult.Error;
+
+            var (instancesResult, instances) = await LevelPlayApiClient.GetInstancesAsync(appKey);
+            if (instancesResult.Ok) LevelPlayCloudCache.SetInstances(appKey, instances);
+            else if (error.Length == 0) error = instancesResult.Error;
+
+            var (groupsResult, groups) = await LevelPlayApiClient.GetGroupsAsync(appKey);
+            if (groupsResult.Ok) LevelPlayCloudCache.SetGroups(appKey, groups);
+            else if (error.Length == 0) error = groupsResult.Error;
+
+            return error;
         }
 
         /// <summary>Account apps for one platform ("Android" or "iOS").</summary>

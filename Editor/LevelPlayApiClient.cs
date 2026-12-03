@@ -22,6 +22,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         const string AppsUrl = "https://platform.ironsrc.com/partners/publisher/applications/v6";
         const string AdUnitsUrl = "https://platform.ironsrc.com/levelPlay/adUnits/v1/";
         const string InstancesUrl = "https://platform.ironsrc.com/levelPlay/network/instances/v4/";
+        const string GroupsUrl = "https://platform.ironsrc.com/levelPlay/groups/v4/";
 
         static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         static string cachedToken;
@@ -87,11 +88,38 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             public string networkName;
             public bool isBidder;
             public bool isLive;
+            /// <summary>Network app-level setting. For unityAds: the Monetization Game ID.</summary>
+            public string appConfig1;
+            /// <summary>Network instance-level setting. For unityAds: the placement ID.</summary>
+            public string instanceConfig1;
+            /// <summary>Mediation group IDs the instance belongs to.</summary>
+            public int[] groups;
+        }
+
+        [Serializable]
+        internal sealed class GroupDto
+        {
+            public int groupId;
+            public string groupName;
+            public string mediationAdUnitId;
+            public string mediationAdUnitName;
+            public string adFormat;
+            public GroupInstanceDto[] instances;
+        }
+
+        [Serializable]
+        internal sealed class GroupInstanceDto
+        {
+            public int id;
+            public string name;
+            public string networkName;
+            public bool isBidder;
         }
 
         [Serializable] sealed class AppList { public AppDto[] items; }
         [Serializable] sealed class AdUnitList { public AdUnitDto[] items; }
         [Serializable] sealed class InstanceList { public InstanceDto[] items; }
+        [Serializable] sealed class GroupList { public GroupDto[] items; }
 
         // Request DTOs (write)
         [Serializable]
@@ -251,6 +279,32 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
         internal static Task<ApiResult> UpdateInstancesAsync(string appKey, IEnumerable<InstanceUpdate> updates)
             => SendJsonAsync(HttpMethod.Put, InstancesUrl + appKey, ToJsonArray(updates));
+
+        /// <summary>POST a raw JSON array of new instances (fields JsonUtility cannot omit, e.g. no rate on bidders).</summary>
+        internal static Task<ApiResult> CreateInstancesJsonAsync(string appKey, string jsonArray)
+            => SendJsonAsync(HttpMethod.Post, InstancesUrl + appKey, jsonArray);
+
+        /// <summary>PUT a raw JSON array of partial instance updates (only the fields that change).</summary>
+        internal static Task<ApiResult> UpdateInstancesJsonAsync(string appKey, string jsonArray)
+            => SendJsonAsync(HttpMethod.Put, InstancesUrl + appKey, jsonArray);
+
+        // ------------------------------------------------------------ mediation groups
+
+        internal static async Task<(ApiResult result, List<GroupDto> groups)> GetGroupsAsync(string appKey)
+        {
+            var result = await GetAsync(GroupsUrl + appKey).ConfigureAwait(false);
+            if (!result.Ok) return (result, new List<GroupDto>());
+
+            var parsed = JsonUtility.FromJson<GroupList>("{\"items\":" + result.Json + "}");
+            return (result, parsed?.items?.ToList() ?? new List<GroupDto>());
+        }
+
+        /// <summary>
+        /// PUT <c>[{"groupId":G,"instances":[{"id":..}]}]</c>. The instances array REPLACES the group's
+        /// list, so callers must resend the ids already in the group.
+        /// </summary>
+        internal static Task<ApiResult> UpdateGroupsJsonAsync(string appKey, string jsonArray)
+            => SendJsonAsync(HttpMethod.Put, GroupsUrl + appKey, jsonArray);
 
         // ------------------------------------------------------------ plumbing
 

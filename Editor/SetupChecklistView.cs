@@ -1671,6 +1671,18 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                     : "ok: ";
                 item.Facts.Add(prefix + finding.Text);
             }
+
+            if (report.Findings.Any(f => f.UnityAds && f.Level == LevelPlayVerifier.Level.Error))
+            {
+                var helper = helpers[0].Component;
+                item.ActionLabel = "Set up Unity Ads...";
+                item.Action = async () =>
+                {
+                    await LevelPlayUnityAdsSetup.RunInteractiveAsync(helper);
+                    await LevelPlayAccountSync.SyncAsync(helper);
+                    RunChecks();
+                };
+            }
         }
 
         // ---------------------------------------------------------------- section 5: Android build
