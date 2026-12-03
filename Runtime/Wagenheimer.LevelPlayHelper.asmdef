@@ -17,12 +17,6 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [
-        {
-            "name": "com.wagenheimer.tracking",
-            "expression": "0.5.0",
-            "define": "WAGENHEIMER_TRACKING_PACKAGE"
-        }
-    ],
+    "versionDefines": [],
     "noEngineReferences": false
 }

@@ -1,12 +1,9 @@
-using System;
-
-using UnityEngine;
-
 namespace Wagenheimer.LevelPlayHelper
 {
     /// <summary>
-    /// App Tracking Transparency status. Only iOS can return anything other than
-    /// <see cref="NotSupported"/>; the helper resolves it before <c>LevelPlay.Init()</c>.
+    /// App Tracking Transparency status as the helper reads it before <c>LevelPlay.Init()</c>. Only iOS can
+    /// return anything other than <see cref="NotSupported"/>. The request itself belongs to
+    /// <c>com.wagenheimer.tracking</c> (<c>Wagenheimer.Tracking.TrackingConsent</c>).
     /// </summary>
     public enum TrackingAuthorizationState
     {
@@ -27,18 +24,5 @@ namespace Wagenheimer.LevelPlayHelper
 
         /// <summary>Not an iOS build - ATT does not apply.</summary>
         NotSupported
-    }
-
-    [Serializable]
-    public class TrackingConfiguration
-    {
-        [Header("App Tracking Transparency (iOS)")]
-        [Tooltip("Request ATT authorization before LevelPlay.Init(). Without the advertising identifier, personalized fill is lower.")]
-        public bool requestAuthorization = true;
-
-        [Tooltip("Value written to NSUserTrackingUsageDescription in the generated Info.plist. Describe how the advertising identifier is used - Apple rejects missing or vague descriptions.")]
-        [TextArea(2, 4)]
-        public string usageDescription =
-            "Your advertising identifier is used to show you ads based on your interests and to measure ad performance.";
     }
 }

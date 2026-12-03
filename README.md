@@ -67,6 +67,16 @@ To pin a specific release:
 https://github.com/wagenheimer/UnityLevelPlayHelper.git#vX.Y.Z
 ```
 
+The helper **requires** [`com.wagenheimer.tracking`](https://github.com/wagenheimer/UnityTracking), which owns
+App Tracking Transparency on iOS. UPM cannot list a git URL as a dependency, so a small editor bootstrap adds
+`https://github.com/wagenheimer/UnityTracking.git#v0.8.0` to the manifest the first time the helper loads
+without it (or with a version older than 0.5.0). Until it arrives the helper's own assemblies report missing
+`Wagenheimer.Tracking` types; they compile as soon as Unity resolves the package. To add it yourself:
+
+```
+https://github.com/wagenheimer/UnityTracking.git#v0.8.0
+```
+
 ### Requirements
 
 | Requirement | Version |
@@ -74,6 +84,7 @@ https://github.com/wagenheimer/UnityLevelPlayHelper.git#vX.Y.Z
 | Unity | 2022.3 LTS or newer (tested up to Unity 6) |
 | Ads Mediation package (`com.unity.services.levelplay`) | 9.5.1 (stable UPM release) |
 | Native dependency resolver | Mobile Dependency Resolver (MDR) or EDM4U |
+| Tracking package (`com.wagenheimer.tracking`) | 0.5.0 or newer (auto-installed, v0.8.0) |
 
 ---
 
@@ -241,7 +252,6 @@ Selecting any `LevelPlayHelper` (or your custom subclass) in the Unity hierarchy
 | `bannerPosition` | `BannerPositionPreset` | `BottomCenter` | One of 9 standard LevelPlay banner positions. |
 | `adsConfig` | `AdsConfiguration` | — | Cadence intervals and reduction thresholds. |
 | `consentConfig` | `ConsentConfiguration` | - | GDPR, CCPA/CPRA, and COPPA compliance flags. |
-| `trackingConfig` | `TrackingConfiguration` | - | ATT request toggle and the `NSUserTrackingUsageDescription` purpose string (iOS). |
 | `enableTestSuite` | bool | `false` | Launches on-device LevelPlay Test Suite after init. |
 | `enableDebugOverlay` | bool | `true` | Enables the runtime `ADS DBG` / `F8` diagnostic overlay. |
 
@@ -253,7 +263,7 @@ Selecting any `LevelPlayHelper` (or your custom subclass) in the Unity hierarchy
 - `LevelPlayHelper.Instance`: Static singleton access.
 - `LevelPlayHelper.Instance.Initialize()`: Applies privacy settings and initializes the SDK.
 - `LevelPlayHelper.Instance.IsSdkInitialized`: True once initialization finishes.
-- `LevelPlayHelper.Instance.TrackingState`: Current `TrackingAuthorizationState` (`NotSupported` outside iOS).
+- `LevelPlayHelper.Instance.TrackingState`: ATT status read before init (`TrackingAuthorizationState`, `NotSupported` outside iOS). Read-only: `com.wagenheimer.tracking` asks.
 - `LevelPlayHelper.Instance.SetUserConsent(bool)`: Updates and persists GDPR consent in `PlayerPrefs`.
 
 ### Ad Display
@@ -278,7 +288,7 @@ LevelPlayHelper.OnAdDisplayed         += format => { /* Pause game audio */ };
 LevelPlayHelper.OnAdClosed            += format => { /* Resume game audio */ };
 LevelPlayHelper.OnAdRevenuePaid       += (adUnitId, revenue) => { /* ILRD analytics */ };
 LevelPlayHelper.OnImpressionDataReady += data => { /* Raw SDK payload (background thread) */ };
-LevelPlayHelper.OnTrackingAuthorizationCompleted += state => { /* ATT resolved (iOS) */ };
+LevelPlayHelper.OnTrackingAuthorizationCompleted += state => { /* ATT status read before init (iOS) */ };
 ```
 
 `OnAdClosed` fires for both `"Interstitial"` and `"Rewarded"` (including a skipped rewarded),
@@ -299,45 +309,30 @@ LevelPlayHelper.OnAdClosed += format =>
 
 ## App Tracking Transparency (iOS)
 
-`LevelPlayHelper` resolves ATT **before** `LevelPlay.Init()` - the SDK reads the advertising identifier during initialization, so a request later in the session is too late for personalized fill.
+ATT belongs to [`com.wagenheimer.tracking`](https://github.com/wagenheimer/UnityTracking) (required, installed
+automatically). The helper has **no ATT settings of its own** since 3.0.0:
 
-- `TrackingConfig.requestAuthorization` (default `true`) requests the native alert on iOS 14.5+.
-- `TrackingConfig.usageDescription` is written to `NSUserTrackingUsageDescription` by the package's `[PostProcessBuild]` step. Keep it specific - Apple rejects missing or vague purpose strings.
-- The native alert is shown once per install. The helper only requests it while the status is `NotDetermined`.
-- `TrackingState` exposes the result and `OnTrackingAuthorizationCompleted` fires when it is known.
+- the tracking package shows the native alert and writes `NSUserTrackingUsageDescription`
+  only into the build profiles that declare tracking - configure it in its settings asset and
+  **Tools > Wagenheimer > Tracking > Tracking Checker**;
+- `LevelPlay.Init()` always waits for `TrackingConsent.IsResolved` (when `TrackingConsent.IsRequired`), so the SDK
+  reads the advertising identifier only after the player answered. No project code is needed;
+- `TrackingState` and `OnTrackingAuthorizationCompleted` still report the status the helper read just before init.
 
-### Waiting for an external consent owner
+The setup checker fails when the tracking package is missing or older than 0.5.0, with a one-click install/update.
 
-**With `com.wagenheimer.tracking` installed this is automatic** (`TrackingPackageBridge`, detected by an
-asmdef versionDefine): the tracking package becomes the single ATT owner, the helper never sends its own
-request (its `requestAuthorization` flag is ignored), its build processor no longer writes
-`NSUserTrackingUsageDescription` (the tracking package writes it only into the profiles that declare
-tracking), and `LevelPlay.Init()` waits for `TrackingConsent.IsResolved`. No project code is needed.
+### Extra initialization gates
 
-For any other consent owner, set `TrackingConfig.requestAuthorization` to **false** and give the helper
-a gate before it is created:
+`LevelPlayHelper.InitializationGate` is chained, not replaced: the tracking wait, `ConsentGate` and your own
+predicate must all be true before `LevelPlay.Init()`.
 
 ```csharp
 LevelPlayHelper.InitializationGate = () => myConsentOwner.IsResolved;
 ```
 
-`Initialize()` (including the automatic call from `Start`) waits for the gate (60s by default,
+`Initialize()` (including the automatic call from `Start`) waits for the gates (60s by default,
 `InitializationGateTimeoutSeconds`) before calling `LevelPlay.Init()`. If the prefab is created
 before the answer, the SDK still does not read the IDFA too early.
-
-### Optional pre-prompt (project-side, localized)
-
-If you show a screen before the native alert, assign a coroutine before the helper initializes. The helper calls the ATT API when the coroutine completes. The pre-prompt must **not** call ATT itself and must offer a single "Continue"/"Next" action (App Store guideline 5.1.1(iv)).
-
-```csharp
-LevelPlayHelper.PreTrackingPrompt = ShowTrackingPrePrompt;
-
-private IEnumerator ShowTrackingPrePrompt()
-{
-    myDialog.SetActive(true);
-    yield return new WaitUntil(() => !myDialog.activeSelf);
-}
-```
 
 ### Consent gate (GDPR / CCPA / COPPA)
 

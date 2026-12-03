@@ -8,6 +8,8 @@ using Unity.Services.LevelPlay;
 
 using UnityEngine;
 
+using Wagenheimer.Tracking;
+
 #if UNITY_IOS
 using Unity.Advertisement.IosSupport;
 #endif
@@ -83,10 +85,6 @@ namespace Wagenheimer.LevelPlayHelper
 
             mainThreadId = Thread.CurrentThread.ManagedThreadId;
 
-            // Prefabs serialized before 2.13.0 have no trackingConfig block.
-            if (trackingConfig == null)
-                trackingConfig = new TrackingConfiguration();
-
             trackingState = ReadTrackingState();
 
             if (enableDebugOverlay && (Application.isEditor || Debug.isDebugBuild))
@@ -155,24 +153,17 @@ namespace Wagenheimer.LevelPlayHelper
         public static event Action<LevelPlayImpressionData> OnImpressionDataReady;
 
         /// <summary>
-        /// Optional coroutine shown on iOS before the native ATT alert. Set it before the
-        /// helper initializes. The coroutine must only close its own UI; the helper calls the
-        /// ATT API when it completes. Use a single "Continue"/"Next" action (App Store 5.1.1(iv)).
-        /// </summary>
-        public static Func<IEnumerator> PreTrackingPrompt { get; set; }
-
-        /// <summary>
         /// Optional external consent gate. When set and it returns false, <see cref="Initialize"/>
         /// waits (up to <see cref="InitializationGateTimeoutSeconds"/>) before initializing the SDK.
-        /// Set it before the helper is created when another package owns the ATT request (for
-        /// example com.wagenheimer.tracking), so the SDK never reads the IDFA too early.
+        /// The helper always chains the com.wagenheimer.tracking answer into it (ATT is resolved
+        /// before the SDK reads the IDFA); project gates and <see cref="ConsentGate"/> are kept.
         /// </summary>
         public static Func<bool> InitializationGate { get; set; }
 
         /// <summary>Maximum seconds <see cref="InitializationGate"/> may keep initialization waiting.</summary>
         public static float InitializationGateTimeoutSeconds { get; set; } = 60f;
 
-        /// <summary>Raised once the ATT status is resolved (immediately on non-iOS platforms).</summary>
+        /// <summary>Raised with the ATT status read just before <c>LevelPlay.Init()</c> (iOS device builds only).</summary>
         public static event Action<TrackingAuthorizationState> OnTrackingAuthorizationCompleted;
 
         #endregion
@@ -215,7 +206,6 @@ namespace Wagenheimer.LevelPlayHelper
         [Header("Settings")]
         [SerializeField] private AdsConfiguration adsConfig = new AdsConfiguration();
         [SerializeField] private ConsentConfiguration consentConfig = new ConsentConfiguration();
-        [SerializeField] private TrackingConfiguration trackingConfig = new TrackingConfiguration();
 
         [Header("Testing")]
         [Tooltip("Launches the LevelPlay Test Suite on device builds after init. DISABLE BEFORE RELEASE.")]
@@ -227,7 +217,6 @@ namespace Wagenheimer.LevelPlayHelper
 
         public AdsConfiguration AdsConfig => adsConfig;
         public ConsentConfiguration ConsentConfig => consentConfig;
-        public TrackingConfiguration TrackingConfig => trackingConfig;
 
         #endregion
 
@@ -601,7 +590,7 @@ namespace Wagenheimer.LevelPlayHelper
             sb.AppendLine($"Last init error   : {lastInitError ?? "-"}");
             sb.AppendLine($"App key           : {Mask(EffectiveAppKey)} [{(UsesMockAppKey ? "MOCK" : EffectiveHasAppKey ? "set" : "MISSING")}]");
             sb.AppendLine($"Consent           : GDPR={(consentConfig.enableGDPRConsent ? "on" : "off")} CCPA={(consentConfig.ccpaOptOut ? "on" : "off")} COPPA={(consentConfig.coppaChildDirected ? "on" : "off")} stored={PlayerPrefs.GetInt(CONSENT_KEY, 0) == 1}");
-            sb.AppendLine($"ATT               : {trackingState} (request={(trackingConfig.requestAuthorization ? "on" : "off")}, usage description={(string.IsNullOrWhiteSpace(trackingConfig.usageDescription) ? "MISSING" : "set")})");
+            sb.AppendLine($"ATT               : {trackingState} (owner=com.wagenheimer.tracking, required={TrackingConsent.IsRequired}, resolved={TrackingConsent.IsResolved})");
             sb.AppendLine($"LevelPlay plugin  : {LevelPlay.PluginVersion}");
             sb.AppendLine($"Test suite        : {IsTestSuiteActive} (inspector={enableTestSuite}, next launch={TestSuiteOnNextLaunch}) adapters debug={AdaptersDebugEnabled}");
             sb.AppendLine($"OS                : {SystemInfo.operatingSystem}");
@@ -740,17 +729,18 @@ namespace Wagenheimer.LevelPlayHelper
         }
 
         /// <summary>
-        /// Resolves ATT on iOS (optional pre-prompt, then the native alert), applies privacy
-        /// settings and initializes the LevelPlay SDK. Safe to call multiple times; a call while
-        /// initializing and any call after a successful init are ignored.
+        /// Waits for com.wagenheimer.tracking to resolve ATT (and for any other
+        /// <see cref="InitializationGate"/>), applies privacy settings and initializes the LevelPlay SDK.
+        /// Safe to call multiple times; a call while initializing and any call after a successful init
+        /// are ignored.
         /// </summary>
         public void Initialize()
         {
             if (isSdkInitialized || initState == SdkInitState.Initializing || waitingForInitializationGate)
                 return;
 
-            // com.wagenheimer.tracking installed: it owns ATT, the SDK waits for its answer.
-            TrackingPackageBridge.InstallGate();
+            // com.wagenheimer.tracking owns ATT; the SDK waits for its answer.
+            InstallTrackingGate();
 
             if (InitializationGate != null && !InitializationGate())
             {
@@ -787,8 +777,8 @@ namespace Wagenheimer.LevelPlayHelper
         }
 
         /// <summary>
-        /// Waits for <see cref="InitializationGate"/> (bounded) so another consent owner, such as
-        /// com.wagenheimer.tracking, can resolve ATT first even if the helper is created early.
+        /// Waits for <see cref="InitializationGate"/> (bounded) so com.wagenheimer.tracking and any
+        /// other consent owner can answer first even if the helper is created early.
         /// </summary>
         private IEnumerator WaitForInitializationGateRoutine()
         {
@@ -837,74 +827,45 @@ namespace Wagenheimer.LevelPlayHelper
             StartCoroutine(InitWatchdog());
         }
 
+        private static bool trackingGateInstalled;
+
+        /// <summary>True when com.wagenheimer.tracking has nothing left to ask before <c>LevelPlay.Init()</c>.</summary>
+        private static bool IsTrackingResolved => !TrackingConsent.IsRequired || TrackingConsent.IsResolved;
+
+        /// <summary>
+        /// Chains the tracking answer into <see cref="InitializationGate"/>, keeping any gate already
+        /// installed (ConsentGate, project code). Idempotent.
+        /// </summary>
+        private static void InstallTrackingGate()
+        {
+            if (trackingGateInstalled)
+                return;
+
+            trackingGateInstalled = true;
+            Func<bool> previous = InitializationGate;
+            InitializationGate = previous == null
+                ? (Func<bool>)(() => IsTrackingResolved)
+                : () => IsTrackingResolved && previous();
+        }
+
+        /// <summary>
+        /// Reads and reports the ATT status. The request belongs to com.wagenheimer.tracking, which
+        /// has answered by now (<see cref="InstallTrackingGate"/>); the helper never asks itself.
+        /// </summary>
         private IEnumerator EnsureTrackingAuthorization()
         {
-#if UNITY_IOS && !UNITY_EDITOR
             trackingState = ReadTrackingState();
 
-            if (TrackingPackageBridge.OwnsAtt)
-            {
-                LogAd(AdLogLevel.Info, "ATT is owned by com.wagenheimer.tracking (already resolved before init) - the helper does not request it.");
-                NotifyTrackingCompleted();
-                yield break;
-            }
-
-            if (!trackingConfig.requestAuthorization)
-            {
-                LogAd(AdLogLevel.Info, "ATT request disabled in the helper - the SDK will run without the advertising identifier.");
-                NotifyTrackingCompleted();
-                yield break;
-            }
-
-            if (string.IsNullOrWhiteSpace(trackingConfig.usageDescription))
-            {
-                LogAd(AdLogLevel.Error, "ATT usage description is empty - skipping the tracking request. Set it in the LevelPlayHelper inspector; the build processor writes it to Info.plist.");
-                NotifyTrackingCompleted();
-                yield break;
-            }
-
-            if (!IsTrackingApiAvailable())
-            {
-                trackingState = TrackingAuthorizationState.NotSupported;
-                LogAd(AdLogLevel.Info, "App Tracking Transparency requires iOS 14.5+ - skipping the tracking request.");
-                NotifyTrackingCompleted();
-                yield break;
-            }
-
-            if (trackingState == TrackingAuthorizationState.NotDetermined)
-            {
-                if (PreTrackingPrompt != null)
-                {
-                    LogAd(AdLogLevel.Info, "Showing the pre-tracking prompt...");
-                    yield return StartCoroutine(PreTrackingPrompt());
-                }
-
-                // Re-read: a project pre-prompt must not call ATT itself, but guard anyway.
-                if (ReadTrackingState() == TrackingAuthorizationState.NotDetermined)
-                {
-                    LogAd(AdLogLevel.Info, "Requesting App Tracking Transparency authorization...");
-                    ATTrackingStatusBinding.RequestAuthorizationTracking();
-
-                    // The native alert is answered by the player; wait for the status to change.
-                    // 60s is generous and keeps a missing Info.plist key from stalling init forever.
-                    float deadline = Time.realtimeSinceStartup + 60f;
-                    while (ReadTrackingState() == TrackingAuthorizationState.NotDetermined &&
-                           Time.realtimeSinceStartup < deadline)
-                    {
-                        yield return null;
-                    }
-                }
-
-                trackingState = ReadTrackingState();
-            }
-
+#if UNITY_IOS && !UNITY_EDITOR
             switch (trackingState)
             {
                 case TrackingAuthorizationState.Authorized:
-                    LogAd(AdLogLevel.Success, "ATT authorized - the advertising identifier is available.");
+                    LogAd(AdLogLevel.Success, "ATT authorized (com.wagenheimer.tracking) - the advertising identifier is available.");
                     break;
                 case TrackingAuthorizationState.NotDetermined:
-                    LogAd(AdLogLevel.Warning, "ATT status is still NotDetermined (missing NSUserTrackingUsageDescription, iOS below 14.5, or the alert was not answered). Continuing without the advertising identifier.");
+                    LogAd(AdLogLevel.Info, TrackingConsent.IsRequired
+                        ? "ATT is still NotDetermined after com.wagenheimer.tracking (gate timed out or the alert was not answered). Continuing without the advertising identifier."
+                        : "ATT not requested in this build (com.wagenheimer.tracking does not require it). Continuing without the advertising identifier.");
                     break;
                 default:
                     LogAd(AdLogLevel.Warning, $"ATT {trackingState} - ads will run without the advertising identifier.");
@@ -912,10 +873,8 @@ namespace Wagenheimer.LevelPlayHelper
             }
 
             NotifyTrackingCompleted();
-#else
-            trackingState = TrackingAuthorizationState.NotSupported;
-            yield break;
 #endif
+            yield break;
         }
 
         private static TrackingAuthorizationState ReadTrackingState()
@@ -936,31 +895,6 @@ namespace Wagenheimer.LevelPlayHelper
             }
 #else
             return TrackingAuthorizationState.NotSupported;
-#endif
-        }
-
-        /// <summary>
-        /// ATT exists from iOS 14.5. Older versions report NOT_DETERMINED forever, so asking
-        /// would only stall initialization until the polling timeout.
-        /// </summary>
-        private static bool IsTrackingApiAvailable()
-        {
-#if UNITY_IOS && !UNITY_EDITOR
-            // SystemInfo keeps this independent of the iOS module assembly. The string is
-            // typically "iOS 17.4"; scan its tokens for the first major.minor version.
-            foreach (var token in SystemInfo.operatingSystem.Split(' '))
-            {
-                var parts = token.Split('.');
-                if (parts.Length < 2)
-                    continue;
-
-                if (int.TryParse(parts[0], out var major) && int.TryParse(parts[1], out var minor))
-                    return major > 14 || (major == 14 && minor >= 5);
-            }
-
-            return false;
-#else
-            return false;
 #endif
         }
 

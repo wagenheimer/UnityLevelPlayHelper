@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Upgrading to 3.0.0 (breaking)
+
+`com.wagenheimer.tracking` is now required and owns App Tracking Transparency; the helper's own ATT option is gone.
+
+- **Removed:** `TrackingConfiguration`, the `trackingConfig` field and `LevelPlayHelper.TrackingConfig`
+  (`requestAuthorization`, `usageDescription`), `LevelPlayHelper.PreTrackingPrompt`, `TrackingPackageBridge`, the
+  helper's ATT request, its `NSUserTrackingUsageDescription` build processor (`LevelPlayTrackingBuildProcessor`) and
+  the "App Tracking Transparency (iOS)" card in LevelPlay Manager > Ads & Privacy.
+- **Auto-install:** an editor bootstrap adds `https://github.com/wagenheimer/UnityTracking.git#v0.8.0` when the
+  package is missing or older than 0.5.0. The setup checker fails in that case and offers Install/Update.
+- **Always gated:** `LevelPlay.Init()` waits for `TrackingConsent.IsResolved`; `InitializationGate` chaining with
+  `ConsentGate` and project gates is unchanged. `TrackingState` / `OnTrackingAuthorizationCompleted` remain, read-only.
+- **Migrate:** delete code that sets `TrackingConfig` or `PreTrackingPrompt` (no replacement in the helper); set the
+  purpose string and when to ask in the tracking package (its settings asset and Tracking Checker). Re-save the `LevelPlayHelper` prefab
+  so it drops the stale `trackingConfig` block (harmless if left).
+
 ## [2.26.0] - 2026-12-03
 
 ### Added

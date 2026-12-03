@@ -3,7 +3,8 @@
     "rootNamespace": "Wagenheimer.LevelPlayHelper.Editor",
     "references": [
         "Wagenheimer.LevelPlayHelper",
-        "Wagenheimer.PackageHub.Editor"
+        "Wagenheimer.PackageHub.Editor",
+        "Wagenheimer.LevelPlayHelper.TrackingBootstrap"
     ],
     "includePlatforms": [
         "Editor"
@@ -15,11 +16,6 @@
     "autoReferenced": true,
     "defineConstraints": [],
     "versionDefines": [
-        {
-            "name": "com.wagenheimer.tracking",
-            "expression": "0.5.0",
-            "define": "WAGENHEIMER_TRACKING_PACKAGE"
-        },
         {
             "name": "com.unity.ads",
             "expression": "0.0.1",

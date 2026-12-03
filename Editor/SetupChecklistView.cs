@@ -11,6 +11,8 @@ using UnityEditor.Build;
 using UnityEngine;
 using UnityEngine.UIElements;
 
+using Wagenheimer.LevelPlayHelper.TrackingBootstrap;
+
 namespace Wagenheimer.LevelPlayHelper.Editor
 {
     /// <summary>
@@ -610,8 +612,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             CheckConsentConfiguration();
             CheckConsentGate();
             CheckConsentTranslations();
-            CheckIosAtt();
-            CheckIosTrackingUsageDescription();
+            CheckTrackingPackage();
 
             BeginSection("Android & iOS build settings", "Player and mediation settings the LevelPlay SDK needs in a device build.");
             CheckInternetPermission();
@@ -1765,83 +1766,45 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
         // ---------------------------------------------------------------- section 6: iOS build
 
-        void CheckIosAtt()
+        const string TrackingCheckerMenu = "Tools/Wagenheimer/Tracking/Tracking Checker...";
+        const string TrackingPackageTitle = "App Tracking Transparency: com.wagenheimer.tracking";
+
+        /// <summary>
+        /// The tracking package is required: it owns ATT and the Info.plist purpose string, and
+        /// LevelPlay.Init() waits for its answer. Its own checker covers the ATT details.
+        /// </summary>
+        void CheckTrackingPackage()
         {
-            var helper = LevelPlayHelperLocator.FindPreferred();
-            if (helper == null)
+            var installed = TrackingPackageInstaller.FindInstalled();
+            if (installed == null || !TrackingPackageInstaller.MeetsMinimum(installed.version))
             {
-                Add(CheckStatus.Warning, "App Tracking Transparency implemented",
-                    "No LevelPlayHelper found, so the package cannot handle ATT. Add the helper to a persistent GameObject before any ad call.",
-                    "https://docs.unity.com/en-us/grow/levelplay/sdk/unity/regulation-advanced-settings");
+                var missing = Add(CheckStatus.Fail, TrackingPackageTitle,
+                    (installed == null
+                        ? "The tracking package is not installed. "
+                        : "The installed tracking package (" + installed.version + ") is older than " + TrackingPackageInstaller.MinimumVersion + ". ") +
+                    "LevelPlayHelper requires it: it owns App Tracking Transparency and the NSUserTrackingUsageDescription purpose string, " +
+                    "and LevelPlay.Init() waits for its answer." +
+                    (TrackingPackageInstaller.IsInstalling ? " Installing now..." : string.Empty),
+                    "https://github.com/wagenheimer/UnityTracking");
+                missing.Facts.Add("required: " + TrackingPackageInstaller.PackageName + " >= " + TrackingPackageInstaller.MinimumVersion);
+                missing.Facts.Add("install: " + TrackingPackageInstaller.GitUrl);
+                Fix(missing, installed == null ? "Install tracking package" : "Update tracking package",
+                    () => TrackingPackageInstaller.EnsureInstalled(true));
                 return;
             }
 
-            var config = helper.TrackingConfig;
-            var enabled = config == null || config.requestAuthorization;
-
-            if (TrackingPackageBridge.OwnsAtt)
+            var item = Add(CheckStatus.Pass, TrackingPackageTitle,
+                "Installed. The tracking package owns ATT: it shows the alert, writes the purpose string only into the builds that " +
+                "declare tracking, and the helper waits for its answer before LevelPlay.Init() (InitializationGate). " +
+                "Open its checker for the ATT settings, purpose string and build profiles.",
+                "https://github.com/wagenheimer/UnityTracking");
+            item.Facts.Add("version: " + installed.version + " (minimum " + TrackingPackageInstaller.MinimumVersion + ")");
+            item.Facts.Add("gate: TrackingConsent.IsResolved before LevelPlay.Init()");
+            Fix(item, "Open Tracking Checker", () =>
             {
-                // Info, not Warning: the runtime ignores the flag, but turning it off keeps the inspector honest
-                // and the tracking package's own checker green.
-                var owned = Add(enabled ? CheckStatus.Info : CheckStatus.Pass, "App Tracking Transparency owned by com.wagenheimer.tracking",
-                    "The tracking package is installed, so it is the single ATT owner: it asks after the first scene, " +
-                    "writes the purpose string only into the builds that declare tracking (the free profile), and the helper " +
-                    "waits for its answer before LevelPlay.Init() automatically (InitializationGate). No project code needed." +
-                    (enabled ? " The helper's requestAuthorization flag is still on; it is ignored, turn it off to match." : string.Empty),
-                    "https://docs.unity.com/en-us/grow/levelplay/sdk/unity/regulation-advanced-settings");
-                owned.Facts.Add("helper requestAuthorization: " + enabled + " (ignored)");
-                owned.Facts.Add("gate: TrackingConsent.IsResolved before LevelPlay.Init()");
-                if (enabled)
-                    Fix(owned, "Turn helper ATT off", () => SetHelperBool("trackingConfig.requestAuthorization", false));
-                return;
-            }
-
-            Add(enabled ? CheckStatus.Pass : CheckStatus.Warning, "App Tracking Transparency built into LevelPlayHelper",
-                enabled
-                    ? "The helper resolves ATT before LevelPlay.Init(), so the SDK can read the advertising identifier when the player allows it. If you show a pre-prompt, assign LevelPlayHelper.PreTrackingPrompt before init and keep a single Continue/Next action."
-                    : "ATT is disabled in the helper, so the SDK runs without the advertising identifier and personalized fill is lower. Enable requestAuthorization unless a CMP handles tracking for you.",
-                "https://docs.unity.com/en-us/grow/levelplay/sdk/unity/regulation-advanced-settings")
-                .WithFacts(
-                    "requestAuthorization: " + enabled,
-                    "pre-prompt: optional, set LevelPlayHelper.PreTrackingPrompt before init");
-        }
-
-        void CheckIosTrackingUsageDescription()
-        {
-            var helper = LevelPlayHelperLocator.FindPreferred();
-            if (helper == null)
-            {
-                Add(CheckStatus.Warning, "NSUserTrackingUsageDescription in Info.plist",
-                    "No LevelPlayHelper found, so the package cannot write the purpose string.",
-                    "https://docs.unity.com/en-us/grow/levelplay/sdk/unity/regulation-advanced-settings");
-                return;
-            }
-
-            var config = helper.TrackingConfig;
-            var enabled = config == null || config.requestAuthorization;
-            var description = config != null ? config.usageDescription : new TrackingConfiguration().usageDescription;
-
-            if (TrackingPackageBridge.OwnsAtt)
-            {
-                Add(CheckStatus.Pass, "NSUserTrackingUsageDescription in Info.plist",
-                    "Written by com.wagenheimer.tracking per build profile (its Tracking checker shows which profile declares it). " +
-                    "The helper's build processor stays out so the paid build does not get the key back.");
-                return;
-            }
-
-            if (!enabled)
-            {
-                Add(CheckStatus.Info, "NSUserTrackingUsageDescription in Info.plist",
-                    "ATT is disabled in the helper, so no purpose string is written. If project code requests ATT, it must write this key itself.");
-                return;
-            }
-
-            var hasDescription = !string.IsNullOrWhiteSpace(description);
-            Add(hasDescription ? CheckStatus.Pass : CheckStatus.Fail, "NSUserTrackingUsageDescription in Info.plist",
-                hasDescription
-                    ? "LevelPlayHelper writes this purpose string at build time: \"" + description.Trim() + "\""
-                    : "The helper's ATT purpose string is empty. Set it in the LevelPlayHelper inspector - Apple rejects a missing or vague NSUserTrackingUsageDescription.",
-                "https://docs.unity.com/en-us/grow/levelplay/sdk/unity/regulation-advanced-settings");
+                if (!EditorApplication.ExecuteMenuItem(TrackingCheckerMenu))
+                    Debug.LogWarning("[LevelPlayHelper] Menu not found: " + TrackingCheckerMenu);
+            });
         }
 
         void CheckIosSkAdNetwork()
@@ -2132,9 +2095,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                           "(GetApplicationsAsync, GetAdUnitsAsync, GetInstancesAsync) reads the LevelPlay account with the credentials already in EditorPrefs " +
                           (LevelPlayApiCredentials.HasCredentials ? "(present on this machine)" : "(missing: ask the user to paste Secret Key + Refresh Token in LevelPlay Manager > LevelPlay Account)") +
                           ". Reading is fine; ask the user before creating or changing apps, ad units or instances in the account.");
-            sb.AppendLine(TrackingPackageBridge.OwnsAtt
-                ? "- ATT: com.wagenheimer.tracking owns App Tracking Transparency and the Info.plist purpose string; the helper waits for it automatically. Do not add ATT code or a second purpose-string writer."
-                : "- ATT: LevelPlayHelper requests it before LevelPlay.Init(); do not add a second request.");
+            sb.AppendLine("- ATT: com.wagenheimer.tracking owns App Tracking Transparency and the Info.plist purpose string (configure it in its settings asset / Tracking Checker); the helper waits for it automatically. Do not add ATT code or a second purpose-string writer.");
             sb.AppendLine("- Never commit production keys to a public repository; legal choices (GDPR/CCPA/COPPA) stay with the user.");
             sb.AppendLine("- Finish with: what you changed (files), what the checklist shows now, and what still needs a device test.");
             sb.AppendLine();
@@ -2361,11 +2322,8 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             Prompt("Native dependency manager installed",
                 "Install a native dependency manager: add the OpenUPM scoped registry https://package.openupm.com with scope com.google.external-dependency-manager to Packages/manifest.json and add com.google.external-dependency-manager, or import the Mobile Dependency Resolver that ships with the Ads Mediation package. Android builds fail without it.");
 
-            Prompt("App Tracking Transparency implemented",
-                "Implement ATT before LevelPlay initializes on iOS: request authorization with ATTrackingStatusBinding from com.unity.ads.ios-support, wait for the answer, then initialize the SDK, and skip the prompt when the authorization status is already determined.");
-
-            Prompt("NSUserTrackingUsageDescription in Info.plist",
-                "Create an editor post-build step that writes NSUserTrackingUsageDescription into the generated Xcode Info.plist, since Unity 6 has no Player Settings field for it. Use a specific, honest description, otherwise Apple rejects the build.");
+            Prompt(TrackingPackageTitle,
+                "Install or update com.wagenheimer.tracking: add \"" + TrackingPackageInstaller.PackageName + "\": \"" + TrackingPackageInstaller.GitUrl + "\" to Packages/manifest.json (keep the file without a UTF-8 BOM), let Unity resolve it, then open Tools > Wagenheimer > Tracking > Tracking Checker and fix what it reports. Do not write ATT code or an Info.plist post-build step in the project.");
 
             Prompt("AdMob mediation settings",
                 "Set the AdMob app ids (they start with ca-app-pub-) for both platforms in Ads Mediation > Developer Settings > LevelPlay Mediation Settings, or disable AdMob mediation if this game does not use it.");
