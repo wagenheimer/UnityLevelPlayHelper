@@ -99,6 +99,9 @@ namespace Wagenheimer.LevelPlayHelper
         /// </summary>
         private void EnsureDebugOverlay()
         {
+            if (UI.DebugOverlayGate.IsStripped)
+                return;
+
             if (GetComponent<UI.LevelPlayDebugOverlay>() == null && FindObjectOfType<UI.LevelPlayDebugOverlay>() == null)
             {
                 gameObject.AddComponent<UI.LevelPlayDebugOverlay>();

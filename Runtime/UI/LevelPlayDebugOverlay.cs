@@ -120,6 +120,12 @@ namespace Wagenheimer.LevelPlayHelper.UI
 
         private void Awake()
         {
+            if (DebugOverlayGate.IsStripped)
+            {
+                Destroy(this);
+                return;
+            }
+
             if (!Debug.isDebugBuild && !Application.isEditor && !enableInReleaseBuilds)
             {
                 Destroy(this);
@@ -141,8 +147,29 @@ namespace Wagenheimer.LevelPlayHelper.UI
             ApplyVisibility();
         }
 
+        // Set by the shared Wagenheimer switch (DebugOverlayGate), on top of this overlay's own settings.
+        private bool _hiddenByGate;
+
+        /// <summary>
+        /// Applies the shared "hide every Wagenheimer debug overlay" switch. Returns true while hidden.
+        /// </summary>
+        private bool ApplyGlobalVisibility()
+        {
+            bool hidden = DebugOverlayGate.IsHidden;
+            if (_root != null && hidden != _hiddenByGate)
+            {
+                _hiddenByGate = hidden;
+                _root.style.display = hidden ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+
+            return hidden;
+        }
+
         private void Update()
         {
+            if (ApplyGlobalVisibility())
+                return;
+
             if (Input.GetKeyDown(toggleKey))
             {
                 _isOpen = !_isOpen;
@@ -245,7 +272,8 @@ namespace Wagenheimer.LevelPlayHelper.UI
 
             // The root must stay visible so the floating button can render when the panel is
             // closed. It ignores picking, so it never swallows input meant for the game.
-            _root.style.display = DisplayStyle.Flex;
+            // The shared Wagenheimer switch (DebugOverlayGate) can still hide the whole overlay.
+            _root.style.display = _hiddenByGate ? DisplayStyle.None : DisplayStyle.Flex;
 
             if (_panel != null)
                 _panel.style.display = _isOpen ? DisplayStyle.Flex : DisplayStyle.None;
