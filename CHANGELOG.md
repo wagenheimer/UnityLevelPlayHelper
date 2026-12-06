@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   purpose string and when to ask in the tracking package (its settings asset and Tracking Checker). Re-save the `LevelPlayHelper` prefab
   so it drops the stale `trackingConfig` block (harmless if left).
 
+## [3.1.1] - 2026-12-06
+
+### Fixed
+- skip the consent gate on platforms without ads
+
 ## [3.1.0] - 2026-12-05
 
 ### Added
