@@ -72,6 +72,13 @@ namespace Wagenheimer.LevelPlayHelper
         public int SortingOrder => sortingOrder;
         public bool GateSdkInitialization => gateSdkInitialization;
 
+        /// <summary>
+        /// True where LevelPlay serves ads (Android, iOS) and in the Editor, which plays mock ads.
+        /// Elsewhere (Windows, macOS, Linux, consoles, WebGL) there is no ad consent to collect, so
+        /// the gate neither shows the dialog nor holds back initialization.
+        /// </summary>
+        public static bool AppliesOnThisPlatform => Application.isEditor || Application.isMobilePlatform;
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -82,6 +89,9 @@ namespace Wagenheimer.LevelPlayHelper
 
             Instance = this;
 
+            if (!AppliesOnThisPlatform)
+                return;
+
             if (gateSdkInitialization)
                 InstallGate();
 
@@ -91,7 +101,7 @@ namespace Wagenheimer.LevelPlayHelper
 
         private void Start()
         {
-            if (!IsResolved && showDialogOnStart)
+            if (!IsResolved && showDialogOnStart && AppliesOnThisPlatform)
                 ShowDialog();
         }
 
@@ -139,9 +149,15 @@ namespace Wagenheimer.LevelPlayHelper
             return localization.ResolveSystem();
         }
 
-        /// <summary>Opens the package's standard dialog. Does nothing when one is already open.</summary>
+        /// <summary>
+        /// Opens the package's standard dialog. Does nothing when one is already open, or on a
+        /// platform without ads (see <see cref="AppliesOnThisPlatform"/>).
+        /// </summary>
         public void ShowDialog()
         {
+            if (!AppliesOnThisPlatform)
+                return;
+
             ConsentDialog.Show(this, false);
         }
 
