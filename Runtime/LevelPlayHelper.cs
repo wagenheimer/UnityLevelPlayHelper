@@ -934,7 +934,13 @@ namespace Wagenheimer.LevelPlayHelper
             yield return new WaitForSecondsRealtime(24f);
 
             if (!isSdkInitialized && initState == SdkInitState.CallbackMissing)
-                LogAd(AdLogLevel.Error, "SDK init callback still missing after 30s. Check the App Key, the network connection and the LevelPlay dashboard setup.");
+            {
+                // Offline the SDK cannot initialize; that is the player's connection, not a setup problem.
+                if (Application.internetReachability == NetworkReachability.NotReachable)
+                    LogAd(AdLogLevel.Warning, "SDK init callback still missing after 30s while the device is offline.");
+                else
+                    LogAd(AdLogLevel.Error, "SDK init callback still missing after 30s. Check the App Key, the network connection and the LevelPlay dashboard setup.");
+            }
 #endif
         }
 
