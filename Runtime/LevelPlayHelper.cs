@@ -1846,7 +1846,7 @@ namespace Wagenheimer.LevelPlayHelper
             LogAd(AdLogLevel.Info, "Interstitial clicked.");
 
         private void OnInterstitialInfoChanged(LevelPlayAdInfo adInfo) =>
-            StoreAdInfo(interstitialDiagnostics, adInfo);
+            OnAdInfoChanged(InterstitialFormat, interstitialDiagnostics, adInfo);
 
         #endregion
 
@@ -1944,7 +1944,20 @@ namespace Wagenheimer.LevelPlayHelper
             LogAd(AdLogLevel.Info, "Rewarded ad clicked.");
 
         private void OnRewardedInfoChanged(LevelPlayAdInfo adInfo) =>
-            StoreAdInfo(rewardedDiagnostics, adInfo);
+            OnAdInfoChanged(RewardedFormat, rewardedDiagnostics, adInfo);
+
+        /// <summary>
+        /// LevelPlay replaced the loaded ad after OnAdLoaded (a later, better bid). Logged when the network changes, so
+        /// "LOADED (UnityAds)" followed by an ironSource ad on show is explained in the log instead of looking like a bug.
+        /// </summary>
+        private void OnAdInfoChanged(string format, AdFormatDiagnostics diag, LevelPlayAdInfo adInfo)
+        {
+            var previousNetwork = diag.LastAdNetwork;
+            StoreAdInfo(diag, adInfo);
+
+            if (adInfo != null && previousNetwork != adInfo.AdNetwork)
+                LogAd(AdLogLevel.Info, $"{format} loaded ad REPLACED by LevelPlay: {previousNetwork ?? "-"} -> {adInfo.AdNetwork ?? "?"} (revenue={adInfo.Revenue}).");
+        }
 
         private static string FormatDisplayLatency(AdFormatDiagnostics diag) =>
             diag.LastDisplayLatencySeconds.HasValue ? $" {diag.LastDisplayLatencySeconds.Value:F1}s after the request" : string.Empty;
