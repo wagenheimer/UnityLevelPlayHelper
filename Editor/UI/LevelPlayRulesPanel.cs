@@ -113,6 +113,15 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 }
             }
 
+            var pauseAudio = serializedObject.FindProperty("pauseGameAudioDuringAds");
+            if (pauseAudio != null)
+            {
+                var f = new PropertyField(pauseAudio, "Pause Game Audio During Ads");
+                f.Bind(serializedObject);
+                f.tooltip = "Pause all game audio while an interstitial or rewarded ad is shown.";
+                card.Add(f);
+            }
+
             return card;
         }
 

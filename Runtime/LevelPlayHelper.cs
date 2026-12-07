@@ -210,6 +210,10 @@ namespace Wagenheimer.LevelPlayHelper
         [SerializeField] private AdsConfiguration adsConfig = new AdsConfiguration();
         [SerializeField] private ConsentConfiguration consentConfig = new ConsentConfiguration();
 
+        [Header("Audio")]
+        [Tooltip("Pause all game audio (AudioListener.pause) while an interstitial or rewarded ad is shown, so the game music never plays over the ad. Banners are not affected.")]
+        [SerializeField] private bool pauseGameAudioDuringAds = true;
+
         [Header("Testing")]
         [Tooltip("Launches the LevelPlay Test Suite on device builds after init. DISABLE BEFORE RELEASE.")]
         [SerializeField] private bool enableTestSuite = false;
@@ -231,6 +235,10 @@ namespace Wagenheimer.LevelPlayHelper
         private const float MaxRetryDelaySeconds = 120f;
         private const float LoadTimeoutSeconds = 45f;
         private const float ShowTimeoutSeconds = 50f;
+        private const float AudioResumeFallbackSeconds = 120f;
+        private bool audioPausedByAd;
+        private bool audioPauseBeforeAd;
+        private Coroutine audioResumeFallback;
         private const float OfflineRecheckSeconds = 10f;
         private const float OfflineGiveUpSeconds = 60f;
         private const int MaxInitAttempts = 8;
@@ -1181,7 +1189,56 @@ namespace Wagenheimer.LevelPlayHelper
 
         private void MarkFullscreenBusy() => fullscreenBusyUntil = Time.unscaledTime + FullscreenBusyTimeoutSeconds;
 
-        private void MarkFullscreenFree() => fullscreenBusyUntil = 0f;
+        private void MarkFullscreenFree()
+        {
+            fullscreenBusyUntil = 0f;
+            ResumeGameAudio();
+        }
+
+        private void PauseGameAudio()
+        {
+            if (!pauseGameAudioDuringAds || audioPausedByAd)
+                return;
+
+            audioPausedByAd = true;
+            audioPauseBeforeAd = AudioListener.pause;
+            AudioListener.pause = true;
+            audioResumeFallback = StartCoroutine(AudioResumeFallbackRoutine());
+        }
+
+        private void ResumeGameAudio()
+        {
+            if (!audioPausedByAd)
+                return;
+
+            audioPausedByAd = false;
+            AudioListener.pause = audioPauseBeforeAd;
+
+            if (audioResumeFallback != null)
+                StopCoroutine(audioResumeFallback);
+            audioResumeFallback = null;
+        }
+
+        /// <summary>
+        /// A network that reports "displayed" and never "closed" must not leave the game mute. Counts only
+        /// foreground time, so the time the app spends paused behind the ad is ignored.
+        /// </summary>
+        private IEnumerator AudioResumeFallbackRoutine()
+        {
+            float waited = 0f;
+
+            while (waited < AudioResumeFallbackSeconds)
+            {
+                yield return null;
+
+                if (!isPaused)
+                    waited += Mathf.Min(1f, Time.unscaledDeltaTime);
+            }
+
+            audioResumeFallback = null;
+            LogAd(AdLogLevel.Warning, $"No close callback after {AudioResumeFallbackSeconds:0}s - resuming game audio.");
+            ResumeGameAudio();
+        }
 
         private bool DeferLoadWhileBusy()
         {
@@ -1502,6 +1559,7 @@ namespace Wagenheimer.LevelPlayHelper
         private bool StartShow(string format, AdFormatDiagnostics diag, Action show)
         {
             MarkFullscreenBusy();
+            PauseGameAudio();
             BeginAdLoading();
 
             diag.ShowsRequested++;
@@ -1809,6 +1867,7 @@ namespace Wagenheimer.LevelPlayHelper
             StopShowWatch();
             EndAdLoading();
             MarkDisplayed(interstitialDiagnostics, adInfo);
+            PauseGameAudio(); // again: a show that timed out can still appear late
             LogAd(AdLogLevel.Info, $"Interstitial displayed{FormatDisplayLatency(interstitialDiagnostics)}.");
             Raise(OnAdDisplayed, InterstitialFormat, nameof(OnAdDisplayed));
         }
@@ -1878,6 +1937,7 @@ namespace Wagenheimer.LevelPlayHelper
             StopShowWatch();
             EndAdLoading();
             MarkDisplayed(rewardedDiagnostics, adInfo);
+            PauseGameAudio(); // again: a show that timed out can still appear late
             LogAd(AdLogLevel.Info, $"Rewarded ad displayed{FormatDisplayLatency(rewardedDiagnostics)}.");
             Raise(OnAdDisplayed, RewardedFormat, nameof(OnAdDisplayed));
         }
@@ -1918,6 +1978,7 @@ namespace Wagenheimer.LevelPlayHelper
             rewardedDiagnostics.State = AdFormatState.Closed;
             rewardedDiagnostics.LastClosedUtc = DateTime.UtcNow;
             LogAd(AdLogLevel.Info, "Rewarded ad closed.");
+            ResumeGameAudio();
             Raise(OnAdClosed, RewardedFormat, nameof(OnAdClosed));
 
 #if UNITY_EDITOR
@@ -2160,6 +2221,7 @@ namespace Wagenheimer.LevelPlayHelper
             if (Instance == this)
                 Instance = null;
 
+            ResumeGameAudio();
             CancelInvoke();
             StopAllCoroutines();
 

@@ -251,6 +251,7 @@ Selecting any `LevelPlayHelper` (or your custom subclass) in the Unity hierarchy
 | `androidUnityAdsGameId` / `iosUnityAdsGameId` | string | `""` | Editor only. Unity Ads **Monetization** Game ID (Unity Cloud > Apps > app > Monetization tab). Used by the checker and Set up Unity Ads; not the MMP Game ID (`8002xxxxx`) nor the project UUID. |
 | `bannerPosition` | `BannerPositionPreset` | `BottomCenter` | One of 9 standard LevelPlay banner positions. |
 | `adsConfig` | `AdsConfiguration` | — | Cadence intervals and reduction thresholds. |
+| `pauseGameAudioDuringAds` | bool | `true` | Pauses all game audio (`AudioListener.pause`) while an interstitial or rewarded ad is shown, then restores it. Banners are not affected. |
 | `consentConfig` | `ConsentConfiguration` | - | GDPR, CCPA/CPRA, and COPPA compliance flags. |
 | `enableTestSuite` | bool | `false` | Launches on-device LevelPlay Test Suite after init. |
 | `enableDebugOverlay` | bool | `true` | Enables the runtime `ADS DBG` / `F8` diagnostic overlay. |
