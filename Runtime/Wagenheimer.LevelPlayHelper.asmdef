@@ -17,6 +17,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.wagenheimer.tracking",
+            "expression": "0.5.0",
+            "define": "LEVELPLAYHELPER_HAS_TRACKING"
+        }
+    ],
     "noEngineReferences": false
 }

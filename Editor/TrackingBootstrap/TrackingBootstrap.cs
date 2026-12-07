@@ -28,7 +28,7 @@ namespace Wagenheimer.LevelPlayHelper.TrackingBootstrap
         public const string MinimumVersion = "0.5.0";
 
         /// <summary>Version installed when the package is missing or too old.</summary>
-        public const string InstallVersion = "0.8.0";
+        public const string InstallVersion = "0.10.0";
 
         /// <summary>Git URL (with tag) added to Packages/manifest.json.</summary>
         public const string GitUrl = "https://github.com/wagenheimer/UnityTracking.git#v" + InstallVersion;

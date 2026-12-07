@@ -8,7 +8,9 @@ using Unity.Services.LevelPlay;
 
 using UnityEngine;
 
+#if LEVELPLAYHELPER_HAS_TRACKING
 using Wagenheimer.Tracking;
+#endif
 
 #if UNITY_IOS
 using Unity.Advertisement.IosSupport;
@@ -601,7 +603,7 @@ namespace Wagenheimer.LevelPlayHelper
             sb.AppendLine($"Last init error   : {lastInitError ?? "-"}");
             sb.AppendLine($"App key           : {Mask(EffectiveAppKey)} [{(UsesMockAppKey ? "MOCK" : EffectiveHasAppKey ? "set" : "MISSING")}]");
             sb.AppendLine($"Consent           : GDPR={(consentConfig.enableGDPRConsent ? "on" : "off")} CCPA={(consentConfig.ccpaOptOut ? "on" : "off")} COPPA={(consentConfig.coppaChildDirected ? "on" : "off")} stored={PlayerPrefs.GetInt(CONSENT_KEY, 0) == 1}");
-            sb.AppendLine($"ATT               : {trackingState} (owner=com.wagenheimer.tracking, required={TrackingConsent.IsRequired}, resolved={TrackingConsent.IsResolved})");
+            sb.AppendLine($"ATT               : {trackingState} (owner=com.wagenheimer.tracking, installed={HasTrackingPackage}, required={TrackingRequired}, resolved={TrackingAnswered})");
             sb.AppendLine($"LevelPlay plugin  : {LevelPlay.PluginVersion}");
             sb.AppendLine($"Test suite        : {IsTestSuiteActive} (inspector={enableTestSuite}, next launch={TestSuiteOnNextLaunch}) adapters debug={AdaptersDebugEnabled}");
             sb.AppendLine($"OS                : {SystemInfo.operatingSystem}");
@@ -841,7 +843,24 @@ namespace Wagenheimer.LevelPlayHelper
         private static bool trackingGateInstalled;
 
         /// <summary>True when com.wagenheimer.tracking has nothing left to ask before <c>LevelPlay.Init()</c>.</summary>
-        private static bool IsTrackingResolved => !TrackingConsent.IsRequired || TrackingConsent.IsResolved;
+        private static bool IsTrackingResolved => !TrackingRequired || TrackingAnswered;
+
+        /// <summary>
+        /// True when com.wagenheimer.tracking is installed. Without it the helper still compiles and runs, but
+        /// no ATT alert is shown: the editor installs the package (TrackingBootstrap) and the setup checker flags it.
+        /// </summary>
+#if LEVELPLAYHELPER_HAS_TRACKING
+        public static bool HasTrackingPackage => true;
+        private static bool TrackingRequired => TrackingConsent.IsRequired;
+        private static bool TrackingAnswered => TrackingConsent.IsResolved;
+#else
+        public static bool HasTrackingPackage => false;
+        private static bool TrackingRequired => false;
+        private static bool TrackingAnswered => true;
+#endif
+
+        /// <summary>Package that owns App Tracking Transparency.</summary>
+        public const string TrackingPackageName = "com.wagenheimer.tracking";
 
         /// <summary>
         /// Chains the tracking answer into <see cref="InitializationGate"/>, keeping any gate already
@@ -853,6 +872,13 @@ namespace Wagenheimer.LevelPlayHelper
                 return;
 
             trackingGateInstalled = true;
+
+            if (!HasTrackingPackage)
+            {
+                Debug.LogError($"[LevelPlayHelper] {TrackingPackageName} is not installed: ads initialize WITHOUT waiting for App Tracking Transparency " +
+                               "(no ATT alert on iOS, no advertising identifier). Open the project in the Unity Editor (it installs it automatically) " +
+                               "or add it in Package Manager > + > Add package from git URL: https://github.com/wagenheimer/UnityTracking.git");
+            }
             Func<bool> previous = InitializationGate;
             InitializationGate = previous == null
                 ? (Func<bool>)(() => IsTrackingResolved)
@@ -874,7 +900,7 @@ namespace Wagenheimer.LevelPlayHelper
                     LogAd(AdLogLevel.Success, "ATT authorized (com.wagenheimer.tracking) - the advertising identifier is available.");
                     break;
                 case TrackingAuthorizationState.NotDetermined:
-                    LogAd(AdLogLevel.Info, TrackingConsent.IsRequired
+                    LogAd(AdLogLevel.Info, TrackingRequired
                         ? "ATT is still NotDetermined after com.wagenheimer.tracking (gate timed out or the alert was not answered). Continuing without the advertising identifier."
                         : "ATT not requested in this build (com.wagenheimer.tracking does not require it). Continuing without the advertising identifier.");
                     break;
