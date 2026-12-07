@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   purpose string and when to ask in the tracking package (its settings asset and Tracking Checker). Re-save the `LevelPlayHelper` prefab
   so it drops the stale `trackingConfig` block (harmless if left).
 
+## [3.1.3] - 2026-12-07
+
+### Fixed
+- log when LevelPlay replaces a loaded ad with another network
+
 ## [3.1.2] - 2026-12-07
 
 ### Fixed
