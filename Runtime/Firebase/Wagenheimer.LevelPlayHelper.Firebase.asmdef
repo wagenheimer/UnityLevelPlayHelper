@@ -1,0 +1,33 @@
+{
+    "name": "Wagenheimer.LevelPlayHelper.Firebase",
+    "rootNamespace": "Wagenheimer.LevelPlayHelper",
+    "references": [
+        "Wagenheimer.LevelPlayHelper",
+        "Firebase.App",
+        "Firebase.Analytics",
+        "Firebase.Platform",
+        "Firebase.TaskExtension"
+    ],
+    "includePlatforms": [
+        "Android",
+        "Editor",
+        "iOS"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "LEVELPLAYHELPER_HAS_FIREBASE_ANALYTICS",
+        "!LEVELPLAYHELPER_DISABLE_FIREBASE_CONSENT"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.google.firebase.analytics",
+            "expression": "",
+            "define": "LEVELPLAYHELPER_HAS_FIREBASE_ANALYTICS"
+        }
+    ],
+    "noEngineReferences": false
+}

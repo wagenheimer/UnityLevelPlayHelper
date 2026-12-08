@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   purpose string and when to ask in the tracking package (its settings asset and Tracking Checker). Re-save the `LevelPlayHelper` prefab
   so it drops the stale `trackingConfig` block (harmless if left).
 
+## [Unreleased]
+
+### Added
+- Firebase Analytics consent bridge (`FirebaseAnalyticsConsent`, assembly `Wagenheimer.LevelPlayHelper.Firebase`): when
+  `com.google.firebase.analytics` is installed it starts Firebase and keeps analytics collection off until
+  `ConsentGate` has a "yes", and turns it off again on opt-out. Built only for iOS, Android and the Editor, so desktop
+  players never call Firebase: on a sandboxed macOS app without an App Group, any Firebase call aborts the app at launch
+  ("Firebase failed to create semaphore"). Turn it off with the `LEVELPLAYHELPER_DISABLE_FIREBASE_CONSENT` define.
+
 ## [3.2.1] - 2026-12-07
 
 ### Fixed

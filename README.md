@@ -393,6 +393,19 @@ own legal and localization team before shipping.
 From an editor script or an AI agent, the same setup is
 `Wagenheimer.LevelPlayHelper.Editor.ConsentSetup.AddGate(helper)`.
 
+### Firebase Analytics (optional)
+
+If the project has `com.google.firebase.analytics` (the GA4 property Unity Ads uses to optimize delivery), the package
+starts it for you: `FirebaseAnalyticsConsent` keeps collection off until `ConsentGate` has a "yes" and turns it off
+again on opt-out. No code or scene setup is needed. Remove any bootstrap of your own that calls Firebase.
+
+- Runs only on **iOS, Android and the Editor**. The assembly is not built for Windows/macOS/Linux players: a sandboxed
+  macOS app without an App Group aborts at launch on the first Firebase call ("Firebase failed to create semaphore"),
+  and try/catch cannot catch a native abort. Do not call Firebase from desktop code in your game either.
+- To opt out, add the scripting define `LEVELPLAYHELPER_DISABLE_FIREBASE_CONSENT`.
+- For strict opt-in from the first frame, also set `firebase_analytics_collection_enabled=false` in the Android
+  manifest and the iOS Info.plist (the native SDK starts before Unity code runs).
+
 ---
 
 ## Fallback Behavior (Rewarded Ads)
