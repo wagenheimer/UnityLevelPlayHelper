@@ -613,6 +613,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             CheckConsentGate();
             CheckConsentTranslations();
             CheckTrackingPackage();
+            CheckFirebaseAnalytics();
 
             BeginSection("Android & iOS build settings", "Player and mediation settings the LevelPlay SDK needs in a device build.");
             CheckInternetPermission();
@@ -1805,6 +1806,77 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 if (!EditorApplication.ExecuteMenuItem(TrackingCheckerMenu))
                     Debug.LogWarning("[LevelPlayHelper] Menu not found: " + TrackingCheckerMenu);
             });
+        }
+
+        const string FirebaseAnalyticsPackage = "com.google.firebase.analytics";
+        const string FirebaseAnalyticsTitle = "Firebase Analytics (Unity Ads optimization): com.google.firebase.analytics";
+        const string FirebaseDisableDefine = "LEVELPLAYHELPER_DISABLE_FIREBASE_CONSENT";
+        const string FirebaseSetupDocs = "https://firebase.google.com/docs/unity/setup";
+
+        /// <summary>
+        /// Firebase Analytics is the GA4 property Unity Ads uses to optimize ad delivery, so it is needed for a game that
+        /// serves Unity Ads on Android/iOS. The package never builds its Firebase bridge for desktop players: a sandboxed
+        /// macOS app aborts at launch on the first Firebase call, which no try/catch can stop.
+        /// </summary>
+        void CheckFirebaseAnalytics()
+        {
+            var platforms = new[]
+            {
+                "Android: used (bridge assembly built, config google-services.json)",
+                "iOS: used (bridge assembly built, config GoogleService-Info.plist)",
+                "Editor: used (the bridge runs in Play mode)",
+                "Windows / macOS / Linux players: NOT used, the bridge is never built and no Firebase call runs " +
+                "(a Firebase call in a sandboxed macOS app aborts at launch: \"Firebase failed to create semaphore\")"
+            };
+
+            var installed = UnityEditor.PackageManager.PackageInfo.FindForPackageName(FirebaseAnalyticsPackage);
+            if (installed == null)
+            {
+                var missing = Add(CheckStatus.Warning, FirebaseAnalyticsTitle,
+                    "Not installed. Unity Ads uses the Firebase Analytics (GA4) data of your game to optimize which ads it serves, so a " +
+                    "game that shows Unity Ads on Android/iOS should have it. Install the Firebase Unity SDK (FirebaseApp + FirebaseAnalytics " +
+                    "packages) and add the config files; LevelPlayHelper then starts it by itself and keeps collection off until the " +
+                    "player consents. No code or scene setup is needed.",
+                    FirebaseSetupDocs);
+                missing.Facts.Add("required packages: com.google.firebase.app + " + FirebaseAnalyticsPackage);
+                foreach (var line in platforms) missing.Facts.Add(line);
+                return;
+            }
+
+            var problems = new List<string>();
+            var facts = new List<string>
+            {
+                "version: " + installed.version,
+                "bridge: FirebaseAnalyticsConsent (assembly Wagenheimer.LevelPlayHelper.Firebase), created automatically after the first scene",
+                "consent: collection stays off until ConsentGate has a yes, and goes off again on opt-out"
+            };
+            facts.AddRange(platforms);
+
+            if (!FirebaseConfigExists("google-services.json", "Assets"))
+                problems.Add("Android config Assets/google-services.json is missing: Firebase stays unavailable on Android and analytics stay off.");
+            if (!FirebaseConfigExists("GoogleService-Info.plist", "Assets"))
+                problems.Add("iOS config Assets/GoogleService-Info.plist is missing: Firebase stays unavailable on iOS and analytics stay off.");
+
+            foreach (var target in new[] { NamedBuildTarget.Android, NamedBuildTarget.iOS })
+            {
+                var defines = PlayerSettings.GetScriptingDefineSymbols(target);
+                if (defines.Split(';').Contains(FirebaseDisableDefine))
+                    problems.Add("The define " + FirebaseDisableDefine + " is set for " + target.TargetName + ": the Firebase bridge is turned off there.");
+            }
+
+            var item = Add(problems.Count == 0 ? CheckStatus.Pass : CheckStatus.Warning, FirebaseAnalyticsTitle,
+                problems.Count == 0
+                    ? "Installed and wired. The package starts Firebase Analytics on Android/iOS (and in the Editor) and ties it to the " +
+                      "consent gate; desktop players never touch Firebase. Do not call Firebase from desktop code in your game either."
+                    : string.Join(" ", problems),
+                FirebaseSetupDocs);
+            foreach (var fact in facts) item.Facts.Add(fact);
+        }
+
+        static bool FirebaseConfigExists(string fileName, string root)
+        {
+            try { return Directory.GetFiles(root, fileName, SearchOption.AllDirectories).Length > 0; }
+            catch (Exception) { return false; }
         }
 
         void CheckIosSkAdNetwork()

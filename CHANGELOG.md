@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   purpose string and when to ask in the tracking package (its settings asset and Tracking Checker). Re-save the `LevelPlayHelper` prefab
   so it drops the stale `trackingConfig` block (harmless if left).
 
+## [3.3.1] - 2026-12-09
+
+### Added
+- Setup checklist item "Firebase Analytics (Unity Ads optimization)" in Privacy & consent: reports whether
+  `com.google.firebase.analytics` is installed, whether `Assets/google-services.json` and `Assets/GoogleService-Info.plist`
+  exist, whether `LEVELPLAYHELPER_DISABLE_FIREBASE_CONSENT` is set, and lists the platforms that use Firebase (Android, iOS,
+  Editor) and the ones that never do (Windows, macOS, Linux players).
+
 ## [3.3.0] - 2026-12-08
 
 ### Added
