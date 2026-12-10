@@ -191,8 +191,8 @@ namespace Wagenheimer.LevelPlayHelper.UI
 
         private void OnDestroy()
         {
-            if (_document != null)
-                _document.panelSettings = null;
+            // Não zerar UIDocument.panelSettings aqui: no Unity 6.7 isso dispara AssertionException
+            // quando o documento já está sendo destruído junto com este componente.
 
             if (_panelSettings != null)
             {
