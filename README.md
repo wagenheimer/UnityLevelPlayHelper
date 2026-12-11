@@ -146,6 +146,9 @@ Open **Tools > Wagenheimer > Level Play Helper > LevelPlay Manager...**. The sam
 
 ### LevelPlay Account
 1. **Connect** with the Secret Key and Refresh Token from *My Account > API* (saved in EditorPrefs only).
+   Several accounts can be stored side by side: name each one. The project keeps only the account name
+   (`ProjectSettings/LevelPlayHelperAccount.json`, safe to commit) and projects with the same Company Name reuse it,
+   so switching between studios needs no new login.
 2. **Apps** and 3. **Ad units** in the account, with "Use this key/ID" buttons.
 4. **Ad networks**: ironSource + Unity Ads status per ad unit, the Unity Ads setup steps and **Set up Unity Ads...**
    (see [Step 3](#step-3-game-id-placements-and-instances-per-app)).

@@ -37,6 +37,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         readonly Dictionary<string, List<LevelPlayApiClient.InstanceDto>> instancesByApp = new Dictionary<string, List<LevelPlayApiClient.InstanceDto>>();
 
         Label connectionBadge;
+        const string NewAccountChoice = "+ New account";
+
+        TextField accountNameField;
         TextField secretField;
         TextField refreshField;
         Label storedNoticeLabel;
@@ -115,8 +118,25 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             var card = LevelPlayUIStyle.CreateCard(
                 "1. Connect your LevelPlay account",
                 "In the LevelPlay website open My Account > API and copy the Secret Key and the Refresh Token. " +
-                "They are saved in EditorPrefs on this machine only, never in the project.",
+                "They are saved in EditorPrefs on this machine only; the project keeps just the account name, " +
+                "so each project uses its own account.",
                 connectionBadge);
+
+            var choices = new List<string>(LevelPlayApiCredentials.AccountNames) { NewAccountChoice };
+            var active = LevelPlayApiCredentials.ActiveName;
+            var picker = new PopupField<string>("Account for this project", choices,
+                string.IsNullOrEmpty(active) ? choices.Count - 1 : choices.IndexOf(active));
+            picker.AddToClassList("lp-field-input");
+            picker.RegisterValueChangedCallback(evt => SelectAccount(evt.newValue));
+            card.Add(picker);
+
+            accountNameField = new TextField("Account name")
+            {
+                value = string.IsNullOrEmpty(active) ? "" : active,
+                tooltip = "Any label, for example the account e-mail. Saved in the project, so do not put secrets here."
+            };
+            accountNameField.AddToClassList("lp-field-input");
+            card.Add(accountNameField);
 
             secretField = new TextField("Secret Key")
             {
@@ -168,33 +188,65 @@ namespace Wagenheimer.LevelPlayHelper.Editor
         void UpdateStoredNotice()
         {
             if (storedNoticeLabel == null) return;
+            var linked = LevelPlayApiCredentials.LinkedName;
             storedNoticeLabel.text = LevelPlayApiCredentials.HasCredentials
-                ? $"Saved on this machine: Secret Key {LevelPlayApiCredentials.Mask(LevelPlayApiCredentials.SecretKey)}, Refresh Token {LevelPlayApiCredentials.Mask(LevelPlayApiCredentials.RefreshToken)}."
-                : "Nothing saved yet. Paste the Secret Key and the Refresh Token above.";
+                ? $"Account '{LevelPlayApiCredentials.ActiveName}': Secret Key {LevelPlayApiCredentials.Mask(LevelPlayApiCredentials.SecretKey)}, Refresh Token {LevelPlayApiCredentials.Mask(LevelPlayApiCredentials.RefreshToken)}."
+                : !string.IsNullOrEmpty(linked)
+                    ? $"This project uses the account '{linked}', which has no keys on this machine. Paste them above."
+                    : "No account selected for this project. Pick one, or name a new one and paste its keys.";
+        }
+
+        // Whatever was loaded belongs to the previous account.
+        void Rebuild()
+        {
+            apps.Clear();
+            unitsByApp.Clear();
+            instancesByApp.Clear();
+            androidApp = null;
+            iosApp = null;
+            Build();
+        }
+
+        void SelectAccount(string choice)
+        {
+            if (choice == NewAccountChoice)
+            {
+                accountNameField.value = "";
+                secretField.value = "";
+                refreshField.value = "";
+                accountNameField.Focus();
+                return;
+            }
+
+            if (!LevelPlayApiCredentials.Link(choice)) return;
+
+            Rebuild();
+            Log($"This project now uses the account '{choice}'.");
         }
 
         void SaveCredentialsOnly()
         {
-            if (!string.IsNullOrWhiteSpace(secretField.value))
-                LevelPlayApiCredentials.SecretKey = secretField.value.Trim();
-            if (!string.IsNullOrWhiteSpace(refreshField.value))
-                LevelPlayApiCredentials.RefreshToken = refreshField.value.Trim();
+            var secret = secretField.value.Trim();
+            var refresh = refreshField.value.Trim();
+            var name = accountNameField.value.Trim();
+            bool hasInput = secret.Length > 0 || refresh.Length > 0 || name != LevelPlayApiCredentials.ActiveName;
+            if (!hasInput) return;
 
-            secretField.value = "";
-            refreshField.value = "";
-            UpdateStoredNotice();
-            LevelPlayUIStyle.SetBadge(connectionBadge, LevelPlayApiCredentials.HasCredentials ? "Key saved" : "Not connected", LevelPlayApiCredentials.HasCredentials ? "ok" : "warn");
-            Log("API credentials updated in local EditorPrefs.");
+            if (!LevelPlayApiCredentials.Save(name, secret, refresh))
+            {
+                Log("Not saved: give the account a name and paste both keys.");
+                return;
+            }
+
+            Rebuild();
+            Log($"Account '{name}' saved in local EditorPrefs and linked to this project.");
         }
 
         void ClearCredentials()
         {
             LevelPlayApiCredentials.Clear();
-            secretField.value = "";
-            refreshField.value = "";
-            UpdateStoredNotice();
-            LevelPlayUIStyle.SetBadge(connectionBadge, "Not connected", "warn");
-            Log("API credentials cleared from local EditorPrefs.");
+            Rebuild();
+            Log("API credentials of this account cleared from local EditorPrefs.");
         }
 
         async void ConnectAndSyncAsync()
