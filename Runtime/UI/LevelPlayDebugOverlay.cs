@@ -170,11 +170,13 @@ namespace Wagenheimer.LevelPlayHelper.UI
             if (ApplyGlobalVisibility())
                 return;
 
+#if ENABLE_LEGACY_INPUT_MANAGER // legacy Input throws when only the new Input System is on
             if (Input.GetKeyDown(toggleKey))
             {
                 _isOpen = !_isOpen;
                 ApplyVisibility();
             }
+#endif
 
             if (Time.unscaledTime < _nextRefreshTime)
                 return;
@@ -185,7 +187,7 @@ namespace Wagenheimer.LevelPlayHelper.UI
             // the (more expensive) panel content while it is actually visible.
             ApplyLayout();
 
-            if (_isOpen)
+            if (_isOpen && !IsPointerHeld)
                 Refresh();
         }
 
@@ -242,6 +244,18 @@ namespace Wagenheimer.LevelPlayHelper.UI
             go.SetActive(true);
 
             _root = _document.rootVisualElement;
+            TrackPointer(_root);
+        }
+
+        // A periodic rebuild would destroy the button under the finger and swallow the tap.
+        private float _pointerDownAt = -1f;
+        private bool IsPointerHeld => _pointerDownAt >= 0f && Time.unscaledTime - _pointerDownAt < 5f;
+
+        private void TrackPointer(VisualElement root)
+        {
+            root.RegisterCallback<PointerDownEvent>(_ => _pointerDownAt = Time.unscaledTime, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerUpEvent>(_ => _pointerDownAt = -1f, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerCancelEvent>(_ => _pointerDownAt = -1f, TrickleDown.TrickleDown);
         }
 
         /// <summary>
