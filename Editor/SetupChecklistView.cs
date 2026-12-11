@@ -1314,9 +1314,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             var item = Add(enabled ? CheckStatus.Pass : CheckStatus.Info, "In-game debug overlay",
                 enabled
                     ? "LevelPlayDebugOverlay auto-attaches in the Editor and Development Builds. It shows SDK state, per-format readiness, load retries and a live ad event log, and can force init/reload and show each format."
-                    : "enableDebugOverlay is off. Turn it on to attach the in-game ADS DBG panel in dev builds; it is compiled out of release builds either way.",
+                    : "enableDebugOverlay is off. Turn it on to attach the in-game Ads debug page in dev builds (needs com.wagenheimer.debugkit); it is compiled out of release builds either way.",
                 "https://docs.unity.com/en-us/grow/levelplay/sdk/unity/test-suite");
-            item.Facts.Add("toggle key: F8 (or the ADS DBG button)");
+            item.Facts.Add("toggle key: F8 (or the DEBUG button); needs com.wagenheimer.debugkit");
             item.Facts.Add("enableDebugOverlay: " + enabled);
             item.Facts.Add("active in: Editor + Development Builds");
         }

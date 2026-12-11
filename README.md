@@ -142,7 +142,7 @@ Open **Tools > Wagenheimer > Level Play Helper > LevelPlay Manager...**. The sam
 - **App Tracking Transparency** (iOS): request toggle and `NSUserTrackingUsageDescription`.
 
 ### Testing
-- **LevelPlay Test Suite** on device, **in-game debug overlay** (`ADS DBG` / `F8`), **Editor mock ads** (with *Block builds while enabled*) and a **Development Build** toggle.
+- **LevelPlay Test Suite** on device, **in-game debug overlay** (`F8`, needs DebugKit), **Editor mock ads** (with *Block builds while enabled*) and a **Development Build** toggle.
 
 ### LevelPlay Account
 1. **Connect** with the Secret Key and Refresh Token from *My Account > API* (saved in EditorPrefs only).
@@ -257,7 +257,7 @@ Selecting any `LevelPlayHelper` (or your custom subclass) in the Unity hierarchy
 | `pauseGameAudioDuringAds` | bool | `true` | Pauses all game audio (`AudioListener.pause`) while an interstitial or rewarded ad is shown, then restores it. Banners are not affected. |
 | `consentConfig` | `ConsentConfiguration` | - | GDPR, CCPA/CPRA, and COPPA compliance flags. |
 | `enableTestSuite` | bool | `false` | Launches on-device LevelPlay Test Suite after init. |
-| `enableDebugOverlay` | bool | `true` | Enables the runtime `ADS DBG` / `F8` diagnostic overlay. |
+| `enableDebugOverlay` | bool | `true` | Enables the runtime `F8` diagnostic overlay (needs `com.wagenheimer.debugkit`). |
 
 ---
 
@@ -439,7 +439,9 @@ In all cases, an ad reload is queued immediately with exponential backoff.
 
 ## Runtime Debug Overlay (F8)
 
-In the Unity Editor and Development Builds, tap the **ADS DBG** button or press **F8** to open the runtime diagnostic HUD:
+The overlay needs `com.wagenheimer.debugkit` (`https://github.com/wagenheimer/UnityDebugKit.git#v1.0.0`); without it the package still compiles and the overlay does nothing.
+
+In the Unity Editor and Development Builds, tap the shared **DEBUG** button and pick **Ads**, or press **F8**:
 
 - **WHY NOT LOADING Banner**: Diagnoses the exact root cause of delivery failures (missing keys, consent not granted, paused units, mock state).
 - **State Machine Inspection**: Real-time status (`Idle`, `Loading`, `Ready`, `Showing`, `Failed`).
@@ -455,7 +457,7 @@ For screenshots, trailers or store captures, **Tools ▸ Wagenheimer ▸ Debug O
 every Wagenheimer overlay together (POOLS, console, RATE, SOCIAL, TRACK, ADS, BUILD, IAP):
 
 - **Hide All Debug Overlays**: hides them in Play Mode right away (PlayerPrefs key `Wagenheimer.DebugOverlays.Hidden` = 1);
-  untick it and they come back. Game code can do the same with `DebugOverlayGate.SetHidden(true)`, also in a development build.
+  untick it and they come back. Game code can do the same with `Wagenheimer.DebugKit.DebugKit.SetHidden(true)`, also in a development build.
 - **Strip From Builds (current platform)**: adds the `WAGENHEIMER_NO_DEBUG_OVERLAYS` scripting define, so no overlay is created
   at all, in the Editor or in builds.
 

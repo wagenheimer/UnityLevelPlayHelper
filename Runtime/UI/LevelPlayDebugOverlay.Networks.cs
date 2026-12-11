@@ -1,7 +1,10 @@
+#if WAGENHEIMER_DEBUGKIT
 using System;
 
 using UnityEngine;
 using UnityEngine.UIElements;
+
+using Wagenheimer.DebugKit;
 
 namespace Wagenheimer.LevelPlayHelper.UI
 {
@@ -28,43 +31,36 @@ namespace Wagenheimer.LevelPlayHelper.UI
 
         #region Networks card
 
-        private VisualElement BuildNetworksCard()
+        private void BuildNetworksCard(VisualElement content)
         {
-            var card = Card();
-            card.Add(SectionTitle("NETWORKS / PROVIDERS (this session)"));
+            var card = DebugUi.Card(content, "NETWORKS / PROVIDERS (this session)");
 
-            _networksTotals = Body();
-            card.Add(_networksTotals);
+            _networksTotals = DebugUi.Label(card, string.Empty, 12);
 
             _networksList = new VisualElement();
             _networksList.style.marginTop = 4;
             card.Add(_networksList);
 
-            _networksEmpty = Muted();
+            _networksEmpty = Muted(card);
             _networksEmpty.text = "No network has won an auction yet.";
-            card.Add(_networksEmpty);
 
-            var lastTitle = Muted();
+            var lastTitle = Muted(card);
             lastTitle.text = "Last impression:";
             lastTitle.style.marginTop = 6;
             lastTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
-            card.Add(lastTitle);
 
-            _lastImpression = Muted();
-            _lastImpression.style.color = ColorAccentOrange;
-            card.Add(_lastImpression);
+            _lastImpression = DebugUi.Label(card, string.Empty, 11, DebugUi.Orange);
 
-            var actions = ActionRow();
+            var actions = DebugUi.ButtonRow(card);
             actions.style.marginTop = 4;
-            actions.Add(ActionButton("Copy Impression JSON", ColorHeaderTo, CopyLastImpression));
-            actions.Add(ActionButton("Reset Stats", ColorTextMuted, helper =>
+            ActionButton(actions, "Copy Impression JSON", CopyLastImpression);
+            ActionButton(actions, "Reset Stats", helper =>
             {
                 helper.NetworkStats.Reset();
                 helper.LogAd(AdLogLevel.Info, "Network stats reset from the overlay.");
-            }));
-            card.Add(actions);
+            });
 
-            return card;
+            _renderedNetworksVersion = -1;
         }
 
         private void RefreshNetworks(LevelPlayHelper helper)
@@ -106,33 +102,26 @@ namespace Wagenheimer.LevelPlayHelper.UI
             row.style.marginBottom = 4;
             row.style.paddingLeft = 6;
             row.style.borderLeftWidth = 3;
-            row.style.borderLeftColor = network.Revenue > 0 ? ColorAccentGreen : ColorAccentCyan;
+            row.style.borderLeftColor = network.Revenue > 0 ? DebugUi.Green : DebugUi.Cyan;
 
             var header = new VisualElement();
             header.style.flexDirection = FlexDirection.Row;
             header.style.alignItems = Align.Center;
-
-            var name = new Label(network.Network);
-            name.style.color = ColorText;
-            name.style.fontSize = 12;
-            name.style.unityFontStyleAndWeight = FontStyle.Bold;
-            name.style.flexGrow = 1;
-            header.Add(name);
-
-            var revenue = new Label($"${network.Revenue:F4}");
-            revenue.style.color = network.Revenue > 0 ? ColorAccentGreen : ColorTextMuted;
-            revenue.style.fontSize = 12;
-            revenue.style.unityFontStyleAndWeight = FontStyle.Bold;
-            header.Add(revenue);
             row.Add(header);
 
-            var detail = Muted();
-            detail.text =
+            var name = DebugUi.Label(header, network.Network, 12);
+            name.style.unityFontStyleAndWeight = FontStyle.Bold;
+            name.style.flexGrow = 1;
+
+            var revenue = DebugUi.Label(header, $"${network.Revenue:F4}", 12,
+                network.Revenue > 0 ? DebugUi.Green : DebugUi.Muted);
+            revenue.style.unityFontStyleAndWeight = FontStyle.Bold;
+
+            Muted(row).text =
                 $"won {network.LoadsWon}    shown {network.Displays}    impressions {network.Impressions}    " +
                 $"last {network.LastFormat ?? "-"} / {network.LastInstanceName ?? "-"}" +
                 (string.IsNullOrEmpty(network.LastPrecision) ? string.Empty : $" ({network.LastPrecision})") +
                 $"    seen {SecondsAgo(network.LastSeenUtc)}";
-            row.Add(detail);
 
             return row;
         }
@@ -164,19 +153,17 @@ namespace Wagenheimer.LevelPlayHelper.UI
 
         #region Test tools card
 
-        private VisualElement BuildTestToolsCard()
+        private void BuildTestToolsCard(VisualElement content)
         {
-            var card = Card();
-            card.Add(SectionTitle("TEST TOOLS"));
+            var card = DebugUi.Card(content, "TEST TOOLS");
 
-            _testSuiteLine = Body();
-            card.Add(_testSuiteLine);
+            _testSuiteLine = DebugUi.Label(card, string.Empty, 12);
 
-            var suite = ActionRow();
+            var suite = DebugUi.ButtonRow(card);
             suite.style.marginTop = 4;
-            _launchTestSuiteButton = ActionButton("Launch Test Suite", ColorAccentOrange, helper => helper.LaunchTestSuite());
-            suite.Add(_launchTestSuiteButton);
-            _testSuiteNextLaunchButton = ActionButton("Test Suite: next launch", ColorAccentAmber, helper =>
+            _launchTestSuiteButton = ActionButton(suite, "Launch Test Suite",
+                helper => helper.LaunchTestSuite(), DebugButtonStyle.Primary);
+            _testSuiteNextLaunchButton = ActionButton(suite, "Test Suite: next launch", helper =>
             {
                 bool enable = !LevelPlayHelper.TestSuiteOnNextLaunch;
                 LevelPlayHelper.TestSuiteOnNextLaunch = enable;
@@ -184,23 +171,16 @@ namespace Wagenheimer.LevelPlayHelper.UI
                     ? "Test Suite ENABLED for the next launch - close and reopen the app."
                     : "Test Suite disabled from the next launch.");
             });
-            suite.Add(_testSuiteNextLaunchButton);
-            card.Add(suite);
 
-            var sdk = ActionRow();
-            sdk.Add(ActionButton("Validate Integration", ColorAccentCyan, helper => helper.ValidateIntegration()));
-            _adaptersDebugButton = ActionButton("Adapters Debug", ColorHeaderTo,
+            var sdk = DebugUi.ButtonRow(card);
+            ActionButton(sdk, "Validate Integration", helper => helper.ValidateIntegration());
+            _adaptersDebugButton = ActionButton(sdk, "Adapters Debug",
                 helper => helper.SetAdaptersDebug(!LevelPlayHelper.AdaptersDebugEnabled));
-            sdk.Add(_adaptersDebugButton);
-            card.Add(sdk);
 
-            var hint = Muted();
-            hint.text = "Validate Integration and Adapters Debug write to logcat (IntegrationHelper / adapter tags) " +
-                        "or the Xcode console. The Test Suite lists every adapter, its SDK version and lets you " +
-                        "load/show each network on its own.";
-            card.Add(hint);
-
-            return card;
+            Muted(card).text =
+                "Validate Integration and Adapters Debug write to logcat (IntegrationHelper / adapter tags) " +
+                "or the Xcode console. The Test Suite lists every adapter, its SDK version and lets you " +
+                "load/show each network on its own.";
         }
 
         private void RefreshTestTools(LevelPlayHelper helper)
@@ -212,7 +192,7 @@ namespace Wagenheimer.LevelPlayHelper.UI
             _testSuiteLine.text =
                 $"Test Suite this session: {(active ? "ON" : "OFF")}    next launch: {(nextLaunch ? "ON" : "OFF")}    " +
                 $"Adapters debug: {(adaptersDebug ? "ON" : "OFF")}";
-            _testSuiteLine.style.color = active ? ColorAccentGreen : ColorText;
+            _testSuiteLine.style.color = active ? DebugUi.Green : DebugUi.Text;
 
             _launchTestSuiteButton.SetEnabled(active && helper.IsSdkInitialized);
             _testSuiteNextLaunchButton.text = nextLaunch ? "Disable on next launch" : "Enable on next launch";
@@ -222,3 +202,4 @@ namespace Wagenheimer.LevelPlayHelper.UI
         #endregion
     }
 }
+#endif

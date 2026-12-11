@@ -4,7 +4,8 @@
     "references": [
         "Unity.LevelPlay",
         "Unity.Advertisement.IosSupport",
-        "Wagenheimer.Tracking"
+        "Wagenheimer.Tracking",
+        "Wagenheimer.DebugKit"
     ],
     "includePlatforms": [],
     "excludePlatforms": [
@@ -22,6 +23,11 @@
             "name": "com.wagenheimer.tracking",
             "expression": "0.5.0",
             "define": "LEVELPLAYHELPER_HAS_TRACKING"
+        },
+        {
+            "name": "com.wagenheimer.debugkit",
+            "expression": "1.0.0",
+            "define": "WAGENHEIMER_DEBUGKIT"
         }
     ],
     "noEngineReferences": false

@@ -119,14 +119,14 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             overlayBadge = LevelPlayUIStyle.CreateBadge(isOverlayOn ? "Active" : "Disabled", isOverlayOn ? "ok" : "info");
 
             var card = LevelPlayUIStyle.CreateCard(
-                "In-Game Diagnostics Overlay (ADS DBG)",
+                "In-Game Diagnostics Overlay (Ads)",
                 "Attaches an in-game debug overlay HUD showing SDK init status, format readiness and live ad event log. Safe in release (auto-stripped).",
                 overlayBadge);
 
             overlayToggle = new Toggle("Auto-attach Debug Overlay")
             {
                 value = isOverlayOn,
-                tooltip = "Press F8 or tap the 'ADS DBG' button on screen to toggle the overlay in Play mode or Development Builds."
+                tooltip = "Needs com.wagenheimer.debugkit. Press F8 or tap the 'DEBUG' button on screen in Play mode or Development Builds."
             };
 
             overlayToggle.RegisterValueChangedCallback(evt =>

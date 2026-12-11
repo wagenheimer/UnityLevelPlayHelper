@@ -101,8 +101,10 @@ namespace Wagenheimer.LevelPlayHelper
         /// </summary>
         private void EnsureDebugOverlay()
         {
-            if (UI.DebugOverlayGate.IsStripped)
+#if WAGENHEIMER_DEBUGKIT
+            if (Wagenheimer.DebugKit.DebugKit.IsStripped)
                 return;
+#endif
 
             if (GetComponent<UI.LevelPlayDebugOverlay>() == null && FindObjectOfType<UI.LevelPlayDebugOverlay>() == null)
             {
