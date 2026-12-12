@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   purpose string and when to ask in the tracking package (its settings asset and Tracking Checker). Re-save the `LevelPlayHelper` prefab
   so it drops the stale `trackingConfig` block (harmless if left).
 
+## [3.6.1] - 2026-12-12
+
+### Changed
+- docs: add Buy Me a Coffee link
+
 ## [3.6.0] - 2026-12-11
 
 ### Added
