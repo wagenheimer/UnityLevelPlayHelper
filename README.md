@@ -1,5 +1,7 @@
 # Level Play Helper
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=flat&logo=buymeacoffee&logoColor=000000)](https://buymeacoffee.com/)
+
 [![Unity](https://img.shields.io/badge/Unity-2022.3%2B-black?logo=unity)](https://unity.com)
 [![LevelPlay SDK](https://img.shields.io/badge/Ads%20Mediation-9.5.1-blue)](https://docs.unity.com/en-us/grow/levelplay/)
 [![Version](https://img.shields.io/github/v/tag/wagenheimer/UnityLevelPlayHelper?label=version&color=brightgreen)](https://github.com/wagenheimer/UnityLevelPlayHelper/releases)
