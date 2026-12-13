@@ -944,9 +944,18 @@ namespace Wagenheimer.LevelPlayHelper
         }
 
         /// <summary>
+        /// How many times a stalled initialization is retried before it is reported as an error. The SDK
+        /// init is cheap and idempotent, and a missed callback is often just a network hiccup on the
+        /// mediation side (Sentry SANTAS-HOLIDAY-N), so one retry recovers more players than it costs.
+        /// </summary>
+        private const int MaxInitRetries = 1;
+
+        private int initRetries;
+
+        /// <summary>
         /// Guards against the SDK init callback never arriving. In the Editor the mock ads work
-        /// without <c>OnInitSuccess</c>, so the ad objects are created anyway; on device this only
-        /// records the stall so the debug overlay can explain why nothing loads.
+        /// without <c>OnInitSuccess</c>, so the ad objects are created anyway; on device the stall is
+        /// retried once and only then recorded as an error, so the debug overlay can explain why nothing loads.
         /// </summary>
         private IEnumerator InitWatchdog()
         {
@@ -965,18 +974,34 @@ namespace Wagenheimer.LevelPlayHelper
             LoadAllAds();
 #else
             // A slow device or network can take longer than this, and OnInitSuccess still works afterwards,
-            // so the first notice is only a warning; a second look 24 s later decides whether it is an error.
+            // so the first notice is only a warning; a second look 24 s later decides what to do.
             LogAd(AdLogLevel.Warning, $"SDK init callback did not arrive after {timeoutSeconds:F0}s (network={Application.internetReachability}). Still waiting.");
             yield return new WaitForSecondsRealtime(24f);
 
-            if (!isSdkInitialized && initState == SdkInitState.CallbackMissing)
+            if (isSdkInitialized || initState != SdkInitState.CallbackMissing)
+                yield break;
+
+            // Offline the SDK cannot initialize; that is the player's connection, not a setup problem.
+            if (Application.internetReachability == NetworkReachability.NotReachable)
             {
-                // Offline the SDK cannot initialize; that is the player's connection, not a setup problem.
-                if (Application.internetReachability == NetworkReachability.NotReachable)
-                    LogAd(AdLogLevel.Warning, "SDK init callback still missing after 30s while the device is offline.");
-                else
-                    LogAd(AdLogLevel.Error, "SDK init callback still missing after 30s. Check the App Key, the network connection and the LevelPlay dashboard setup.");
+                LogAd(AdLogLevel.Warning, "SDK init callback still missing after 30s while the device is offline.");
+                yield break;
             }
+
+            if (initRetries < MaxInitRetries)
+            {
+                initRetries++;
+                LogAd(AdLogLevel.Warning, $"SDK init callback still missing after 30s. Retrying LevelPlay.Init() (attempt {initRetries}/{MaxInitRetries}).");
+
+                // InitializeRoutine re-subscribes the SDK callbacks (removing the old ones first) and
+                // starts a new watchdog, so a retry gets its own full timeout window.
+                initState = SdkInitState.Initializing;
+                initStartedUtc = DateTime.UtcNow;
+                StartCoroutine(InitializeRoutine(AppKey));
+                yield break;
+            }
+
+            LogAd(AdLogLevel.Error, "SDK init callback still missing after 30s and one retry. Check the App Key, the network connection and the LevelPlay dashboard setup.");
 #endif
         }
 
