@@ -13,3 +13,6 @@ Never call ConsentGate.ShowDialog() (or any other startup modal) from Start()/Aw
 One consent only: use ConsentGate (privacy/terms links + gates LevelPlay init). Do not add a second privacy/terms dialog; legacy TermsPrivacyAccepted is migrated to UserConsent by ConsentGate.
 ATT is owned by com.wagenheimer.tracking - do not request tracking here.
 Keep the setup checklist (SetupChecklistView.Consent.cs) in step: it checks the gate localization, links, fonts, SDK gating, coordinator deferral (deferToCoordinator) and flags any remaining TermsPrivacyAccepted usage.
+
+## com.wagenheimer.tracking e' obrigatorio com LevelPlay
+Nunca remova `com.wagenheimer.tracking` de um jogo que usa este pacote: ele e' dono do ATT/`NSUserTrackingUsageDescription` e o `LevelPlay.Init()` espera `TrackingConsent.IsResolved`. O `TrackingPackageInstaller` instala sozinho (v0.11.2) quando falta; o `TrackingBuildGuard` falha o build iOS se faltar; a checklist marca Fail.

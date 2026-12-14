@@ -435,6 +435,8 @@ are migrated to `UserConsent = 1` on the first `ConsentGate.Awake()`, so existin
 asked again. There is only **one** consent dialog: `ConsentGate` already has the privacy policy and
 terms links and gates the SDK. ATT stays with `com.wagenheimer.tracking`.
 
+- **Obrigatório:** este pacote exige `com.wagenheimer.tracking` (dono do ATT e do `NSUserTrackingUsageDescription`; o `LevelPlay.Init()` espera a resposta). Nao e' preciso lembrar: `TrackingPackageInstaller` (`[InitializeOnLoad]`) instala `#v0.11.2` sozinho quando falta ou esta abaixo do minimo, `TrackingBuildGuard` **falha o build iOS** se ainda faltar e a checklist mostra `Fail` com o botao de instalar. Nao remova esse pacote de um jogo com LevelPlay.
+
 The setup checklist checks this: "Consent gate waits for the startup coordinator" (auto-fix turns
 `deferToCoordinator` on) and "Legacy terms/privacy dialog detected" (flags remaining
 `TermsPrivacyAccepted` usage).
