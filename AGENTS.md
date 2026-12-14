@@ -7,3 +7,9 @@ Never put an emoji/symbol inline at the start of a `Button.text` (or a lone `Lab
 - Config files: `Assets/google-services.json` (Android) and `Assets/GoogleService-Info.plist` (iOS). Without them Firebase is unavailable and analytics stay off.
 - Opt out with the scripting define `LEVELPLAYHELPER_DISABLE_FIREBASE_CONSENT`.
 - The setup checklist (`SetupChecklistView.CheckFirebaseAnalytics`, section Privacy & consent) verifies package, config files and the define; keep it in step if the bridge changes.
+
+## Startup modals (consent / create player / rate)
+Never call ConsentGate.ShowDialog() (or any other startup modal) from Start()/Awake() in game code: enqueue it on StartupModalCoordinator (Runtime/Startup/) so it shows only after the loading screen is gone and never on top of another modal. The game reports the loading window with AppModalState.SetScreenBusy(true/false) (the LoadingScreen does it) and may link its own dialog stack with StartupModalCoordinator.ExternalModalOpen.
+One consent only: use ConsentGate (privacy/terms links + gates LevelPlay init). Do not add a second privacy/terms dialog; legacy TermsPrivacyAccepted is migrated to UserConsent by ConsentGate.
+ATT is owned by com.wagenheimer.tracking - do not request tracking here.
+Keep the setup checklist (SetupChecklistView.Consent.cs) in step: it checks the gate localization, links, fonts, SDK gating, coordinator deferral (deferToCoordinator) and flags any remaining TermsPrivacyAccepted usage.

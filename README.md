@@ -398,6 +398,47 @@ own legal and localization team before shipping.
 From an editor script or an AI agent, the same setup is
 `Wagenheimer.LevelPlayHelper.Editor.ConsentSetup.AddGate(helper)`.
 
+### Startup modal order (consent never during loading)
+
+`ConsentGate` does not open the dialog directly in `Start()` anymore: it enqueues it on
+`StartupModalCoordinator`, which shows **one startup modal at a time**, by priority, and only when
+no screen is loading and no other modal is open (`Runtime/Startup/`).
+
+```csharp
+// the game's loading screen reports the loading window
+AppModalState.SetScreenBusy(true);   // load/transition started
+AppModalState.SetScreenBusy(false);  // new scene visible and interactive
+
+// optional: link the game's own dialog stack
+StartupModalCoordinator.ExternalModalOpen = () => Dialogs.HasModals;
+```
+
+Any other startup prompt goes through the same queue:
+
+```csharp
+StartupModalCoordinator.Enqueue(new StartupModalRequest
+{
+    Id = "create-player",
+    Priority = StartupModalCoordinator.PriorityCreatePlayer,
+    IsResolved = () => player != null,
+    Show = () => Dialogs.ShowDialog(formCreatePlayer),
+    IsOpen = () => Dialogs.HasModals,
+});
+```
+
+Priorities: `PriorityConsent` (100) -> `PriorityTerms` (90) -> `PriorityCreatePlayer` (50) ->
+`PriorityRate` (10). A modal whose `Show` throws or that does not open within `OpenTimeoutSeconds`
+(5 s) is logged (`[StartupModal] ...`) and skipped; the game never gets stuck.
+
+Legacy key: projects that shipped their own privacy/terms dialog writing `TermsPrivacyAccepted = 1`
+are migrated to `UserConsent = 1` on the first `ConsentGate.Awake()`, so existing players are not
+asked again. There is only **one** consent dialog: `ConsentGate` already has the privacy policy and
+terms links and gates the SDK. ATT stays with `com.wagenheimer.tracking`.
+
+The setup checklist checks this: "Consent gate waits for the startup coordinator" (auto-fix turns
+`deferToCoordinator` on) and "Legacy terms/privacy dialog detected" (flags remaining
+`TermsPrivacyAccepted` usage).
+
 ### Firebase Analytics (needed for Unity Ads optimization on Android/iOS)
 
 Unity Ads uses the Firebase Analytics (GA4) data of your game to optimize which ads it serves, so a game that shows Unity Ads

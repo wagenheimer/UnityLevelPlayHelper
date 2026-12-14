@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   purpose string and when to ask in the tracking package (its settings asset and Tracking Checker). Re-save the `LevelPlayHelper` prefab
   so it drops the stale `trackingConfig` block (harmless if left).
 
+## [3.7.0] - 2026-12-14
+
+### Added
+- StartupModalCoordinator + StartupModalRequest + AppModalState (Runtime/Startup): one queue for startup modals (consent, terms, create player, rate) with priority, one at a time, only when no screen is loading (AppModalState.IsScreenBusy) and no other modal is open (AppModalState.IsModalOpen / ExternalModalOpen). Auto-created before the first scene (RuntimeInitializeOnLoadMethod).
+- ConsentGate.deferToCoordinator (default on): the gate enqueues the consent dialog on the coordinator instead of opening it in Start(); falls back to the old behaviour when the coordinator is unavailable or the flag is off.
+- Legacy migration: TermsPrivacyAccepted = 1 -> UserConsent = 1 on ConsentGate.Awake(), so players who accepted an old game-specific privacy dialog are not asked again.
+- Setup checklist: "Consent gate waits for the startup coordinator" (fix turns deferToCoordinator on) and "Legacy terms/privacy dialog detected" (flags remaining TermsPrivacyAccepted usage).
 ## [3.6.2] - 2026-12-13
 
 ### Fixed

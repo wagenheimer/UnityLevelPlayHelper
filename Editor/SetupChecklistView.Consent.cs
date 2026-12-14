@@ -113,6 +113,29 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                     ConsentDocsUrl)
                     .WithFacts("gate: " + where);
 
+                var deferProp = so.FindProperty("deferToCoordinator");
+                bool defers = deferProp == null || deferProp.boolValue;
+
+                var deferItem = Add(defers ? CheckStatus.Pass : CheckStatus.Warning,
+                    "Consent gate waits for the startup coordinator",
+                    defers
+                        ? "The gate queues the dialog behind the loading screen and after other modals close."
+                        : "The gate opens the dialog directly in Start(), which can show it during a scene load or on top of another dialog.",
+                    ConsentDocsUrl)
+                    .WithFacts("gate: " + where);
+
+                if (!defers && deferProp != null)
+                {
+                    Fix(deferItem, "Defer to coordinator", () =>
+                    {
+                        so.Update();
+                        deferProp.boolValue = true;
+                        so.ApplyModifiedProperties();
+                        EditorUtility.SetDirty(gate);
+                        RunChecks();
+                    });
+                }
+
                 var privacy = so.FindProperty("privacyPolicyUrl");
                 var terms = so.FindProperty("termsUrl");
                 bool hasPrivacy = privacy != null && !string.IsNullOrWhiteSpace(privacy.stringValue);
@@ -153,6 +176,41 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             }
 
             CheckConsentCanBeChanged();
+            CheckLegacyTermsDialog();
+        }
+
+        /// <summary>
+        /// Games that shipped their own "terms/privacy" dialog before this package asked consent wrote
+        /// the <c>TermsPrivacyAccepted</c> key. It duplicates the consent gate, so warn (no auto-edit:
+        /// it is game code and scenes).
+        /// </summary>
+        private void CheckLegacyTermsDialog()
+        {
+            var found = new List<string>();
+
+            foreach (string guid in AssetDatabase.FindAssets("t:MonoScript", new[] { "Assets" }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string text;
+                try { text = File.ReadAllText(path); }
+                catch (IOException) { continue; }
+
+                if (text.Contains("TermsPrivacyAccepted"))
+                    found.Add(path);
+            }
+
+            if (found.Count == 0)
+                return;
+
+            Add(CheckStatus.Warning, "Legacy terms/privacy dialog detected",
+                "Game code still uses TermsPrivacyAccepted. The ConsentGate already covers privacy/terms consent " +
+                "(with the legal links) and gates the SDK; remove the old dialog so the player is not asked twice. " +
+                "Players who accepted the old dialog are migrated to UserConsent automatically by ConsentGate.",
+                ConsentDocsUrl)
+                .WithFacts(found.Select(f => "uses: " + f).ToArray());
         }
 
         /// <summary>Languages such as Korean need a font that has their glyphs, or the dialog draws empty boxes.</summary>

@@ -32,6 +32,10 @@ namespace Wagenheimer.LevelPlayHelper
         [Tooltip("Show the package's standard consent dialog on first launch when no answer is stored.")]
         [SerializeField] private bool showDialogOnStart = true;
 
+        [Tooltip("Queue the dialog behind the StartupModalCoordinator (never during loading / over another modal). " +
+                 "Turn off only to restore the old behaviour of opening it directly in Start().")]
+        [SerializeField] private bool deferToCoordinator = true;
+
         [Header("Legal links (optional)")]
         [SerializeField] private string privacyPolicyUrl = "";
         [SerializeField] private string termsUrl = "";
@@ -92,6 +96,8 @@ namespace Wagenheimer.LevelPlayHelper
             if (!AppliesOnThisPlatform)
                 return;
 
+            MigrateLegacyTermsConsent();
+
             if (gateSdkInitialization)
                 InstallGate();
 
@@ -101,8 +107,45 @@ namespace Wagenheimer.LevelPlayHelper
 
         private void Start()
         {
-            if (!IsResolved && showDialogOnStart && AppliesOnThisPlatform)
-                ShowDialog();
+            if (IsResolved || !showDialogOnStart || !AppliesOnThisPlatform)
+                return;
+
+            if (deferToCoordinator && StartupModalCoordinator.IsAvailable)
+            {
+                StartupModalCoordinator.Enqueue(new StartupModalRequest
+                {
+                    Id = "levelplay-consent",
+                    Priority = StartupModalCoordinator.PriorityConsent,
+                    IsResolved = () => IsResolved,
+                    Show = ShowDialog,
+                    IsOpen = () => ConsentDialog.IsOpen,
+                });
+                return;
+            }
+
+            ShowDialog();
+        }
+
+        /// <summary>
+        /// True when the dialog is queued behind <see cref="StartupModalCoordinator"/> instead of
+        /// being opened directly in Start().
+        /// </summary>
+        public bool DefersToCoordinator => deferToCoordinator;
+
+        /// <summary>
+        /// Games that used their own privacy/terms dialog before this package asked consent stored
+        /// <c>TermsPrivacyAccepted = 1</c>. Carry that answer over so those players are not asked again.
+        /// </summary>
+        private static void MigrateLegacyTermsConsent()
+        {
+            if (PlayerPrefs.HasKey(ConsentPrefKey))
+                return;
+
+            if (PlayerPrefs.GetInt("TermsPrivacyAccepted", 0) != 1)
+                return;
+
+            PlayerPrefs.SetInt(ConsentPrefKey, 1);
+            PlayerPrefs.Save();
         }
 
         private void OnDestroy()
