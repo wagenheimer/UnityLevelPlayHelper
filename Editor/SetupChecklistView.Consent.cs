@@ -35,7 +35,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                         return GetNestedBool(so.FindProperty("consentConfig"), "enableGDPRConsent", true);
                     });
 
-                var notFound = Add(gdprEnabled ? CheckStatus.Warning : CheckStatus.Info, "Consent gate not found",
+                var notFound = Add(CheckStatus.Fail, "Consent gate not found",
                     gdprEnabled
                         ? "GDPR consent is enabled on the helper, but there is no ConsentGate in the project. " +
                           "The SDK is initialized before the player can answer, which is not a valid consent flow. " +
@@ -116,7 +116,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 var deferProp = so.FindProperty("deferToCoordinator");
                 bool defers = deferProp == null || deferProp.boolValue;
 
-                var deferItem = Add(defers ? CheckStatus.Pass : CheckStatus.Warning,
+                var deferItem = Add(defers ? CheckStatus.Pass : CheckStatus.Fail,
                     "Consent gate waits for the startup coordinator",
                     defers
                         ? "The gate queues the dialog behind the loading screen and after other modals close."
@@ -176,41 +176,44 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             }
 
             CheckConsentCanBeChanged();
-            CheckLegacyTermsDialog();
+            CheckStartupSequence();
         }
 
         /// <summary>
-        /// Games that shipped their own "terms/privacy" dialog before this package asked consent wrote
-        /// the <c>TermsPrivacyAccepted</c> key. It duplicates the consent gate, so warn (no auto-edit:
-        /// it is game code and scenes).
+        /// The mandatory startup sequence (consent, then ATT, through the coordinator). Same audit the build uses:
+        /// a Fail here blocks Android and iOS builds.
         /// </summary>
-        private void CheckLegacyTermsDialog()
+        private void CheckStartupSequence()
         {
-            var found = new List<string>();
-
-            foreach (string guid in AssetDatabase.FindAssets("t:MonoScript", new[] { "Assets" }))
+            foreach (var finding in StartupSequenceAudit.Run())
             {
-                string path = AssetDatabase.GUIDToAssetPath(guid);
-                if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-                    continue;
+                var status = finding.Severity switch
+                {
+                    StartupSeverity.Fail => CheckStatus.Fail,
+                    StartupSeverity.Warning => CheckStatus.Warning,
+                    StartupSeverity.Pass => CheckStatus.Pass,
+                    _ => CheckStatus.Info
+                };
 
-                string text;
-                try { text = File.ReadAllText(path); }
-                catch (IOException) { continue; }
+                var detail = finding.Detail;
+                if (!string.IsNullOrEmpty(finding.HowToFix))
+                    detail += " HOW TO FIX: " + finding.HowToFix;
 
-                if (text.Contains("TermsPrivacyAccepted"))
-                    found.Add(path);
+                var item = Add(status, finding.Title, detail, ConsentDocsUrl);
+                if (finding.Files.Count > 0)
+                    item.WithFacts(finding.Files.Select(f => "file: " + f).ToArray());
+
+                if (finding.AutoFix != null)
+                {
+                    var fix = finding.AutoFix;
+                    Fix(item, finding.AutoFixLabel ?? "Fix", () =>
+                    {
+                        fix();
+                        AssetDatabase.SaveAssets();
+                        RunChecks();
+                    });
+                }
             }
-
-            if (found.Count == 0)
-                return;
-
-            Add(CheckStatus.Warning, "Legacy terms/privacy dialog detected",
-                "Game code still uses TermsPrivacyAccepted. The ConsentGate already covers privacy/terms consent " +
-                "(with the legal links) and gates the SDK; remove the old dialog so the player is not asked twice. " +
-                "Players who accepted the old dialog are migrated to UserConsent automatically by ConsentGate.",
-                ConsentDocsUrl)
-                .WithFacts(found.Select(f => "uses: " + f).ToArray());
         }
 
         /// <summary>Languages such as Korean need a font that has their glyphs, or the dialog draws empty boxes.</summary>
@@ -297,7 +300,8 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             var item = Add(CheckStatus.Warning, "Players can change their consent",
                 "The dialog says the choice can be changed at any time, but no game code reopens it. Add a privacy " +
-                "button (settings or about screen) that calls ConsentGate.Instance.ShowDialog(). The new answer is " +
+                "button (settings or about screen) that calls ConsentGate.Instance.ShowDialog(), in a script that carries the " +
+                "comment '" + StartupSequenceAudit.AllowManualMarker + "' (otherwise the startup-sequence audit treats the call as a manual show). The new answer is " +
                 "stored and passed to the SDK right away.",
                 ConsentDocsUrl);
             item.Prompt = BuildPrompt(item,

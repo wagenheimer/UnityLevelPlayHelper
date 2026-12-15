@@ -8,11 +8,12 @@ Never put an emoji/symbol inline at the start of a `Button.text` (or a lone `Lab
 - Opt out with the scripting define `LEVELPLAYHELPER_DISABLE_FIREBASE_CONSENT`.
 - The setup checklist (`SetupChecklistView.CheckFirebaseAnalytics`, section Privacy & consent) verifies package, config files and the define; keep it in step if the bridge changes.
 
-## Startup modals (consent / create player / rate)
-Never call ConsentGate.ShowDialog() (or any other startup modal) from Start()/Awake() in game code: enqueue it on StartupModalCoordinator (Runtime/Startup/) so it shows only after the loading screen is gone and never on top of another modal. The game reports the loading window with AppModalState.SetScreenBusy(true/false) (the LoadingScreen does it) and may link its own dialog stack with StartupModalCoordinator.ExternalModalOpen.
-One consent only: use ConsentGate (privacy/terms links + gates LevelPlay init). Do not add a second privacy/terms dialog; legacy TermsPrivacyAccepted is migrated to UserConsent by ConsentGate.
-ATT is owned by com.wagenheimer.tracking - do not request tracking here.
-Keep the setup checklist (SetupChecklistView.Consent.cs) in step: it checks the gate localization, links, fonts, SDK gating, coordinator deferral (deferToCoordinator) and flags any remaining TermsPrivacyAccepted usage.
+## Startup sequence (consent -> ATT -> game): mandatory, read docs/STARTUP_SEQUENCE.md
+Every game that uses this package gets one fixed sequence, run by `StartupModalCoordinator` with no game code: the `ConsentGate` dialog first, then the ATT alert (iOS, released by `StartupSequence` through `TrackingConsent.ReleasePrompt`), then the game's own modals. One at a time, never on loading, never over another modal. "Safe moment" is detected automatically (`AppModalState`: startup scenes, scene changes, focus); the game only feeds hooks for state the package cannot see (`ExternalModalOpen`, `SafeMomentProvider`, `AppModalState.SetScreenBusy`).
+- Never write a privacy/terms/consent/ATT dialog in a game; never call `ConsentGate.ShowDialog()`/`ConsentDialog.Show()` to show the startup dialog (only the Options "change my choice" button, in a script marked `startup-sequence: allow-manual-consent`); never turn off `showDialogOnStart`, `deferToCoordinator` or `gateSdkInitialization`; never request ATT from the game.
+- `formTermsPrivacy` / `formPrivacy` / `TermsPrivacyAccepted` are obsolete (ConsentGate covers them and migrates the old answer). Retire them with the steps in docs/STARTUP_SEQUENCE.md.
+- `Editor/StartupSequenceAudit.cs` is the single source of these rules. The Setup Checker (`CheckStartupSequence` in SetupChecklistView.Consent.cs) shows its findings and `StartupSequenceBuildGuard` throws `BuildFailedException` on any Fail for Android/iOS. When you add a rule, add it to the audit (with HOW TO FIX text for people and AI agents) and to the table in docs/STARTUP_SEQUENCE.md.
+- ATT stays owned by `com.wagenheimer.tracking` (it sends the alert); this package decides WHEN (`TrackingConsent.DeferPromptToHost`). Do not request tracking from here.
 
 ## com.wagenheimer.tracking e' obrigatorio com LevelPlay
 Nunca remova `com.wagenheimer.tracking` de um jogo que usa este pacote: ele e' dono do ATT/`NSUserTrackingUsageDescription` e o `LevelPlay.Init()` espera `TrackingConsent.IsResolved`. O `TrackingPackageInstaller` instala sozinho (v0.11.2) quando falta; o `TrackingBuildGuard` falha o build iOS se faltar; a checklist marca Fail.

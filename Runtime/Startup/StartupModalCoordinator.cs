@@ -18,6 +18,12 @@ namespace Wagenheimer.LevelPlayHelper
         /// <summary>When this returns true the modal is skipped (already answered / nothing to ask).</summary>
         public Func<bool> IsResolved;
 
+        /// <summary>
+        /// Optional: when it returns false the modal is not eligible yet (it waits, it is not skipped).
+        /// Used to keep a strict order, for example ATT only after the consent answer.
+        /// </summary>
+        public Func<bool> IsReady;
+
         /// <summary>Opens the modal. Called once, on the main thread.</summary>
         public Action Show;
 
@@ -69,6 +75,44 @@ namespace Wagenheimer.LevelPlayHelper
         /// </summary>
         public static Func<bool> ExternalModalOpen;
 
+        /// <summary>
+        /// Optional game rule on top of the automatic detection (see <see cref="AppModalState"/>), for example
+        /// "a player profile exists" so no modal covers a Create Player form. Return false to keep waiting.
+        /// </summary>
+        public static Func<bool> SafeMomentProvider;
+
+        /// <summary>
+        /// How long the app must stay calm (no loading, no modal, safe moment) before the next modal opens.
+        /// </summary>
+        public static float CalmSeconds = 1f;
+
+        /// <summary>True when the last <c>Update</c> found a safe moment (debug overlay and checker use it).</summary>
+        public static bool IsSafeNow { get; private set; }
+
+        /// <summary>Id of the modal on screen now, or null.</summary>
+        public static string CurrentId => Instance != null && Instance._current != null ? Instance._current.Id : null;
+
+        /// <summary>Ids waiting in the queue (not yet shown, not resolved).</summary>
+        public static int PendingCount
+        {
+            get
+            {
+                if (Instance == null)
+                    return 0;
+
+                var count = 0;
+                foreach (var request in Instance._queue)
+                {
+                    if (!Instance._handled.Contains(request.Id))
+                        count++;
+                }
+
+                return count;
+            }
+        }
+
+        private float _calmFor;
+
         /// <summary>Logs show/finish/skip lines with the prefix <c>[StartupModal]</c>.</summary>
         public static bool Verbose = true;
 
@@ -87,6 +131,8 @@ namespace Wagenheimer.LevelPlayHelper
             var host = new GameObject("[StartupModalCoordinator]");
             DontDestroyOnLoad(host);
             Instance = host.AddComponent<StartupModalCoordinator>();
+            AppModalState.InstallAutoDetection();
+            StartupSequence.Install();
         }
 
         /// <summary>True when the coordinator is running (always after the first scene load).</summary>
@@ -124,8 +170,16 @@ namespace Wagenheimer.LevelPlayHelper
                 Instance = null;
         }
 
+        private bool _validated;
+
         private void Update()
         {
+            if (!_validated && Time.realtimeSinceStartup > StartupSequence.MissingGateReportSeconds)
+            {
+                _validated = true;
+                StartupSequence.ValidateRuntime();
+            }
+
             if (_current != null)
             {
                 bool open = false;
@@ -153,7 +207,11 @@ namespace Wagenheimer.LevelPlayHelper
                 return;
             }
 
-            if (AppModalState.IsModalOpen || ExternalOpen())
+            var safe = !AppModalState.IsModalOpen && !ExternalOpen() && SafeMoment();
+            _calmFor = safe && !AppModalState.IsScreenBusy ? _calmFor + Time.unscaledDeltaTime : 0f;
+            IsSafeNow = _calmFor >= CalmSeconds;
+
+            if (!safe)
                 return;
 
             StartupModalRequest next = null;
@@ -163,7 +221,10 @@ namespace Wagenheimer.LevelPlayHelper
                 if (_handled.Contains(candidate.Id))
                     continue;
 
-                if (AppModalState.IsScreenBusy && !candidate.CanShowWhileLoading)
+                if (!candidate.CanShowWhileLoading && !IsSafeNow)
+                    continue;
+
+                if (!IsEligible(candidate))
                     continue;
 
                 bool resolved = false;
@@ -195,6 +256,26 @@ namespace Wagenheimer.LevelPlayHelper
             {
                 Log("Show threw for '" + next.Id + "': " + e.Message);
                 _current = null;
+            }
+        }
+
+        private static bool SafeMoment()
+        {
+            try { return SafeMomentProvider == null || SafeMomentProvider(); }
+            catch (Exception e)
+            {
+                Log("SafeMomentProvider threw: " + e.Message);
+                return true;
+            }
+        }
+
+        private static bool IsEligible(StartupModalRequest request)
+        {
+            try { return request.IsReady == null || request.IsReady(); }
+            catch (Exception e)
+            {
+                Log("IsReady threw for '" + request.Id + "': " + e.Message);
+                return true;
             }
         }
 
