@@ -226,9 +226,10 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             foreach (var code in texts.Code)
             {
+                var source = StripComments(code.Text);
                 foreach (var marker in LegacyCodeMarkers)
                 {
-                    if (code.Text.Contains(marker))
+                    if (source.Contains(marker))
                     {
                         files.Add(code.Path + "  (" + marker + ")");
                         break;
@@ -281,9 +282,10 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 if (code.Text.Contains(AllowManualMarker))
                     continue;
 
+                var source = StripComments(code.Text);
                 foreach (var marker in ManualShowMarkers)
                 {
-                    if (code.Text.Contains(marker))
+                    if (source.Contains(marker))
                     {
                         files.Add(code.Path + "  (" + marker + ")");
                         break;
@@ -310,6 +312,12 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             finding.Files.AddRange(files);
             findings.Add(finding);
         }
+
+        private static readonly Regex CommentPattern =
+            new Regex(@"//[^\r\n]*|/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
+
+        /// <summary>A comment that mentions an old dialog (for example "formPrivacy was retired") is not a use of it.</summary>
+        private static string StripComments(string text) => CommentPattern.Replace(text, string.Empty);
 
         // ── Game hooks ───────────────────────────────────────────────────────
 
