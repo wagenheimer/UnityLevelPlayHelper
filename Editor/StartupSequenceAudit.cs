@@ -226,6 +226,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
 
             foreach (var code in texts.Code)
             {
+                if (IsEditorOnly(code.Path))
+                    continue;
+
                 var source = StripComments(code.Text);
                 foreach (var marker in LegacyCodeMarkers)
                 {
@@ -282,6 +285,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 if (code.Text.Contains(AllowManualMarker))
                     continue;
 
+                if (IsEditorOnly(code.Path))
+                    continue;
+
                 var source = StripComments(code.Text);
                 foreach (var marker in ManualShowMarkers)
                 {
@@ -312,6 +318,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             finding.Files.AddRange(files);
             findings.Add(finding);
         }
+
+        /// <summary>Editor tools (for example a "reset consent" debug menu) never ship in a build, so they cannot show a dialog.</summary>
+        private static bool IsEditorOnly(string path) => path.Contains("/Editor/");
 
         private static readonly Regex CommentPattern =
             new Regex(@"//[^\r\n]*|/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);
