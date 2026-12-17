@@ -59,6 +59,9 @@ none of these hooks exists in `Assets/` (`hooks-missing`); it is a warning becau
 - **Never** turn off `showDialogOnStart`, `deferToCoordinator` or `gateSdkInitialization` on the `ConsentGate`.
 - **Never** request ATT yourself and never set `TrackingSettings.requestOnBoot` expecting to control the moment; the queue
   releases the alert (`TrackingConsent.DeferPromptToHost`).
+- **Paid edition without ads in the same project** (Free + Full profiles): give every paid Android/iOS profile
+  `LEVELPLAYHELPER_NO_ADS` and every Free one `'!LEVELPLAYHELPER_NO_ADS'`. Never remove the package or edit its code to
+  silence the startup sequence in the paid build. See "Builds without ads" above.
 - To show your own startup modal, enqueue it: `StartupModalCoordinator.Enqueue(new StartupModalRequest { Id, Priority, IsResolved, Show, IsOpen })`.
 - After any change run **Tools > Wagenheimer > LevelPlay > Setup Checker** (section Privacy & consent). Every `Fail` must be
   fixed: it blocks the Android and iOS build. Each finding carries a `HOW TO FIX` text; follow it literally.
@@ -76,6 +79,8 @@ none of these hooks exists in `Assets/` (`hooks-missing`); it is a warning becau
 | `legacy-dialog` | Fail | `formTermsPrivacy`, `formPrivacy` or `TermsPrivacyAccepted` still in the project | See below |
 | `manual-show` | Fail | Game code opens the consent dialog by itself | Delete the call (or add the allow marker for the Options button) |
 | `hooks-missing` | Warning | The game never feeds `AppModalState` / `ExternalModalOpen` / `SafeMomentProvider` | Add the hooks above if the game has its own dialogs or loading screen |
+| `paid-no-ads-define` | Warning | An Android/iOS profile with `isFullGame` in `ProjectBuildConfig.asset` lacks `LEVELPLAYHELPER_NO_ADS` | Add the define to the paid profiles and `'!LEVELPLAYHELPER_NO_ADS'` to the Free ones (ignore if the paid edition shows ads) |
+| `free-no-ads` | Fail | A Free Android/iOS profile defines `LEVELPLAYHELPER_NO_ADS` | Replace it with `'!LEVELPLAYHELPER_NO_ADS'` |
 
 At run time `StartupSequence.ValidateRuntime()` logs an error 20 s after boot when there is no `ConsentGate` or it does not
 defer to the coordinator, and `TrackingConsent` sends the ATT alert anyway after `HostWaitFailsafeSeconds` (180 s) if nobody

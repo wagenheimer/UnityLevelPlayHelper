@@ -76,6 +76,7 @@ namespace Wagenheimer.LevelPlayHelper.Editor
             CheckLegacyDialogs(findings, texts);
             CheckManualShow(findings, texts);
             CheckGameHooks(findings, texts);
+            StartupPaidEditionAudit.Check(findings);
             return findings;
         }
 
