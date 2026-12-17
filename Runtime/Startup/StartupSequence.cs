@@ -30,7 +30,9 @@ namespace Wagenheimer.LevelPlayHelper
 
         internal static void Install()
         {
-#if LEVELPLAYHELPER_HAS_TRACKING
+            // LEVELPLAYHELPER_NO_ADS: a build without ads has no consent step and no ATT to hold back. The tracking
+            // package then decides alone (a build that does not declare tracking never asks).
+#if LEVELPLAYHELPER_HAS_TRACKING && !LEVELPLAYHELPER_NO_ADS
             // The tracking package must not send the alert on the first frame: this queue releases it.
             TrackingConsent.DeferPromptToHost = true;
 
@@ -57,7 +59,7 @@ namespace Wagenheimer.LevelPlayHelper
                 if (!ConsentAnswered())
                     return true;
 
-#if LEVELPLAYHELPER_HAS_TRACKING
+#if LEVELPLAYHELPER_HAS_TRACKING && !LEVELPLAYHELPER_NO_ADS
                 if (TrackingConsent.IsPromptPending || TrackingConsent.IsRequesting)
                     return true;
 #endif

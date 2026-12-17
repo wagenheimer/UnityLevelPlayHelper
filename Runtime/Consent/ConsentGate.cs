@@ -80,8 +80,14 @@ namespace Wagenheimer.LevelPlayHelper
         /// True where LevelPlay serves ads (Android, iOS) and in the Editor, which plays mock ads.
         /// Elsewhere (Windows, macOS, Linux, consoles, WebGL) there is no ad consent to collect, so
         /// the gate neither shows the dialog nor holds back initialization.
+        /// A build that defines <c>LEVELPLAYHELPER_NO_ADS</c> (a paid edition that keeps the package installed) is
+        /// treated the same way on every platform: no ads, so no consent to collect.
         /// </summary>
+#if LEVELPLAYHELPER_NO_ADS
+        public static bool AppliesOnThisPlatform => false;
+#else
         public static bool AppliesOnThisPlatform => Application.isEditor || Application.isMobilePlatform;
+#endif
 
         private void Awake()
         {

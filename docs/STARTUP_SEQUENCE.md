@@ -14,6 +14,14 @@ show, time or order any privacy dialog. Android and iOS builds fail when the pro
 Ads and analytics stay closed until step 1 and step 2 are answered (`LevelPlayHelper.InitializationGate`).
 Required before any ad is requested and before any in-app purchase flow that shares data, not at second zero of the app.
 
+### Builds without ads (paid edition in the same project)
+
+When one project ships a Free edition with ads and a paid edition without them, add the scripting define
+`LEVELPLAYHELPER_NO_ADS` to the paid profiles. Those builds behave like desktop: no consent step, no ATT in the queue,
+no "No ConsentGate found" error, and `StartupSequence.IsBusy` only waits for the game's own modals. ATT is then up to
+`com.wagenheimer.tracking` alone: a build that does not declare tracking (no `NSUserTrackingUsageDescription`) never
+asks. Do not initialize LevelPlay in those builds.
+
 ## When is it safe to show? (automatic, no command from the game)
 
 `StartupModalCoordinator` shows the next modal only when **all** of these hold for `CalmSeconds` (1 s):
