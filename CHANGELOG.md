@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `PrivacyChoiceButton`: drop it on the Options/Extras "Change my privacy choice" button. It reopens the consent dialog
+  where ads are served and opens a fallback URL elsewhere, with no game code and no build-guard marker.
+
 ## Upgrading to 3.0.0 (breaking)
 
 `com.wagenheimer.tracking` is now required and owns App Tracking Transparency; the helper's own ATT option is gone.

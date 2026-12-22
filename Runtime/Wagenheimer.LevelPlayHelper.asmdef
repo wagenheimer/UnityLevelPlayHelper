@@ -3,6 +3,7 @@
     "rootNamespace": "Wagenheimer.LevelPlayHelper",
     "references": [
         "Unity.LevelPlay",
+        "UnityEngine.UI",
         "Unity.Advertisement.IosSupport",
         "Wagenheimer.Tracking",
         "Wagenheimer.DebugKit"

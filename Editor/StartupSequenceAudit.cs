@@ -313,8 +313,9 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 HowToFix = "Delete the call. If the game needs a safe-moment rule (for example 'a player profile exists'), set " +
                            "StartupModalCoordinator.SafeMomentProvider = () => <rule>; instead of choosing the moment yourself. " +
                            "The one legitimate use is a 'Change my privacy choice' button in Options (consent must be as easy to withdraw as to give): " +
-                           "keep that call in a script dedicated to the button and add the comment line '" + AllowManualMarker + "' to that file. " +
-                           "The marker is a promise that the call only runs when the player taps the button."
+                           "add the package's PrivacyChoiceButton component to that button and delete your own call; it needs no code. " +
+                           "Only for a custom script, keep the call in a file dedicated to the button and add the comment line '" + AllowManualMarker + "' to it " +
+                           "(the marker is a promise that the call only runs when the player taps the button)."
             };
             finding.Files.AddRange(files);
             findings.Add(finding);

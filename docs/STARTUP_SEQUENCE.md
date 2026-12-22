@@ -54,8 +54,10 @@ none of these hooks exists in `Assets/` (`hooks-missing`); it is a warning becau
 
 - **Never** write a privacy / terms / consent / ATT dialog in a game. The `ConsentGate` is the only one.
 - **Never** call `ConsentGate.Instance.ShowDialog()`, `ConsentDialog.Show(...)` or `TrackingConsent.RequestAgain()` to show the
-  startup dialogs. The queue does it. The single exception is the Options button "Change my privacy choice"; put the call in
-  its own script with the comment `startup-sequence: allow-manual-consent`.
+  startup dialogs. The queue does it. The single exception is the Options button "Change my privacy choice": add the
+  `PrivacyChoiceButton` component (this package) to that button. It wires itself (no code, no `onClick` entry), reopens the
+  dialog where ads are served and opens its `fallbackUrl` (privacy policy) elsewhere. Only if you really need your own
+  script, put the call in it with the comment `startup-sequence: allow-manual-consent`.
 - **Never** turn off `showDialogOnStart`, `deferToCoordinator` or `gateSdkInitialization` on the `ConsentGate`.
 - **Never** request ATT yourself and never set `TrackingSettings.requestOnBoot` expecting to control the moment; the queue
   releases the alert (`TrackingConsent.DeferPromptToHost`).
@@ -77,7 +79,7 @@ none of these hooks exists in `Assets/` (`hooks-missing`); it is a warning becau
 | `gate-no-defer` | Fail | `deferToCoordinator` off | One-click fix (prefab) or set it in the scene |
 | `gate-no-init-gate` | Fail | `gateSdkInitialization` off | One-click fix (prefab) or set it in the scene |
 | `legacy-dialog` | Fail | `formTermsPrivacy`, `formPrivacy` or `TermsPrivacyAccepted` still in the project | See below |
-| `manual-show` | Fail | Game code opens the consent dialog by itself | Delete the call (or add the allow marker for the Options button) |
+| `manual-show` | Fail | Game code opens the consent dialog by itself | Delete the call and put `PrivacyChoiceButton` on the Options button (or add the allow marker for a custom script) |
 | `hooks-missing` | Warning | The game never feeds `AppModalState` / `ExternalModalOpen` / `SafeMomentProvider` | Add the hooks above if the game has its own dialogs or loading screen |
 | `paid-no-ads-define` | Warning | An Android/iOS profile with `isFullGame` in `ProjectBuildConfig.asset` lacks `LEVELPLAYHELPER_NO_ADS` | Add the define to the paid profiles and `'!LEVELPLAYHELPER_NO_ADS'` to the Free ones (ignore if the paid edition shows ads) |
 | `free-no-ads` | Fail | A Free Android/iOS profile defines `LEVELPLAYHELPER_NO_ADS` | Replace it with `'!LEVELPLAYHELPER_NO_ADS'` |
