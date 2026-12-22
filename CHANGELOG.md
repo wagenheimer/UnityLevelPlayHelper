@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   purpose string and when to ask in the tracking package (its settings asset and Tracking Checker). Re-save the `LevelPlayHelper` prefab
   so it drops the stale `trackingConfig` block (harmless if left).
 
+## [3.9.1] - 2026-12-22
+
+### Fixed
+- log 'render process killed by the system' ad failures as warnings
+
 ## [3.9.0] - 2026-12-17
 
 ### Added
