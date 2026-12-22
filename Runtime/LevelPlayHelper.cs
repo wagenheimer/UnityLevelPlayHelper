@@ -1932,7 +1932,7 @@ namespace Wagenheimer.LevelPlayHelper
             interstitialDiagnostics.LastErrorCode = error?.ErrorCode.ToString();
             interstitialDiagnostics.LastErrorMessage = error?.ErrorMessage;
             interstitialDiagnostics.LastErrorAtUtc = DateTime.UtcNow;
-            LogAd(AdLogLevel.Error, $"Interstitial DISPLAY FAILED ({error?.ErrorCode}: {error?.ErrorMessage ?? "no details"}).");
+            LogAd(DisplayFailedLevel(error), $"Interstitial DISPLAY FAILED ({error?.ErrorCode}: {error?.ErrorMessage ?? "no details"}).");
             MarkFullscreenFree();
             EndAdLoading();
             Raise(OnAdDisplayFailed, InterstitialFormat, error?.ErrorMessage ?? "unknown", nameof(OnAdDisplayFailed));
@@ -1995,6 +1995,20 @@ namespace Wagenheimer.LevelPlayHelper
             Raise(OnAdDisplayed, RewardedFormat, nameof(OnAdDisplayed));
         }
 
+        /// <summary>
+        /// Log level for a failed ad display. "Render process was killed by the system" (code 509) means Android
+        /// reclaimed the ad WebView's process under memory pressure: nothing the game can fix, and the helper
+        /// already recovers by reloading the ads, so it is a warning and not a crash-reporting error
+        /// (Sentry SANTAS-HOLIDAY-1P). Every other display failure stays an error.
+        /// </summary>
+        private static AdLogLevel DisplayFailedLevel(LevelPlayAdError error)
+        {
+            var message = error?.ErrorMessage;
+            bool killedBySystem = message != null &&
+                message.IndexOf("Render process was killed", StringComparison.OrdinalIgnoreCase) >= 0;
+            return killedBySystem ? AdLogLevel.Warning : AdLogLevel.Error;
+        }
+
         private void OnRewardedDisplayFailed(LevelPlayAdInfo adInfo, LevelPlayAdError error)
         {
             StopShowWatch();
@@ -2002,7 +2016,7 @@ namespace Wagenheimer.LevelPlayHelper
             rewardedDiagnostics.LastErrorCode = error?.ErrorCode.ToString();
             rewardedDiagnostics.LastErrorMessage = error?.ErrorMessage;
             rewardedDiagnostics.LastErrorAtUtc = DateTime.UtcNow;
-            LogAd(AdLogLevel.Error, $"Rewarded DISPLAY FAILED ({error?.ErrorCode}: {error?.ErrorMessage ?? "no details"}).");
+            LogAd(DisplayFailedLevel(error), $"Rewarded DISPLAY FAILED ({error?.ErrorCode}: {error?.ErrorMessage ?? "no details"}).");
             MarkFullscreenFree();
             EndAdLoading();
             Raise(OnAdDisplayFailed, RewardedFormat, error?.ErrorMessage ?? "unknown", nameof(OnAdDisplayFailed));
