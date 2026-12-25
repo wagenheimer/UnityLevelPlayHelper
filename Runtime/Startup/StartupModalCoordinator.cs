@@ -171,10 +171,16 @@ namespace Wagenheimer.LevelPlayHelper
         }
 
         private bool _validated;
+        private float _playableFor;
 
         private void Update()
         {
-            if (!_validated && Time.realtimeSinceStartup > StartupSequence.MissingGateReportSeconds)
+            // Only time outside loading counts, and a long freeze counts as one frame: on a slow device the game
+            // may still be loading 20 s after boot, before it had a chance to create the ConsentGate.
+            if (!_validated && !AppModalState.IsScreenBusy)
+                _playableFor += Mathf.Min(Time.unscaledDeltaTime, 0.25f);
+
+            if (!_validated && _playableFor > StartupSequence.MissingGateReportSeconds)
             {
                 _validated = true;
                 StartupSequence.ValidateRuntime();

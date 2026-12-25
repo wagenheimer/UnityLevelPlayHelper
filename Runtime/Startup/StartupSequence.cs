@@ -23,7 +23,7 @@ namespace Wagenheimer.LevelPlayHelper
 
         private const string AttId = "att";
 
-        /// <summary>Seconds after boot to wait before reporting a missing <see cref="ConsentGate"/>.</summary>
+        /// <summary>Seconds outside loading screens to wait before reporting a missing <see cref="ConsentGate"/>.</summary>
         public const float MissingGateReportSeconds = 20f;
 
         private static bool reported;
@@ -85,7 +85,7 @@ namespace Wagenheimer.LevelPlayHelper
             var gate = ConsentGate.Instance;
             if (gate == null)
             {
-                Debug.LogError("[StartupSequence] No ConsentGate found after " + MissingGateReportSeconds + " s. The privacy/ads consent " +
+                Debug.LogError("[StartupSequence] No ConsentGate found after " + MissingGateReportSeconds + " s outside loading screens. The privacy/ads consent " +
                                "dialog will never appear, ads stay closed and the ATT alert waits for its failsafe. Add the LevelPlayHelper " +
                                "prefab with a ConsentGate (Tools > Wagenheimer > LevelPlay > Setup Checker fixes it).");
                 return;
