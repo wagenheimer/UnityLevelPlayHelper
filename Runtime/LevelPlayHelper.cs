@@ -955,7 +955,8 @@ namespace Wagenheimer.LevelPlayHelper
         /// <summary>
         /// Guards against the SDK init callback never arriving. In the Editor the mock ads work
         /// without <c>OnInitSuccess</c>, so the ad objects are created anyway; on device the stall is
-        /// retried once and only then recorded as an error, so the debug overlay can explain why nothing loads.
+        /// retried once. It stays a warning even then: other players of the same build initialize normally, so it is
+        /// the device or network (ad blockers included), and the state is kept for the debug overlay.
         /// </summary>
         private IEnumerator InitWatchdog()
         {
@@ -1001,7 +1002,7 @@ namespace Wagenheimer.LevelPlayHelper
                 yield break;
             }
 
-            LogAd(AdLogLevel.Error, "SDK init callback still missing after 30s and one retry. Check the App Key, the network connection and the LevelPlay dashboard setup.");
+            LogAd(AdLogLevel.Warning, "SDK init callback still missing after 30s and one retry. Check the App Key, the network connection and the LevelPlay dashboard setup.");
 #endif
         }
 
@@ -1557,6 +1558,14 @@ namespace Wagenheimer.LevelPlayHelper
         /// </summary>
         public void ShowRewardedAd(Action onReward)
         {
+            // Double tap: the first request is still opening. A second ShowAd() is refused by the SDK (630, "Ad is
+            // already showing"), and that failure used to discard the reward of the ad on screen.
+            if (onRewardSuccessCallback != null && IsFullscreenBusy)
+            {
+                LogAd(AdLogLevel.Warning, "Rewarded SHOW ignored: the previous request is still in progress.");
+                return;
+            }
+
             if (IsRewardedAdReady())
             {
                 if (onRewardSuccessCallback != null)

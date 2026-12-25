@@ -84,7 +84,7 @@ none of these hooks exists in `Assets/` (`hooks-missing`); it is a warning becau
 | `paid-no-ads-define` | Warning | An Android/iOS profile with `isFullGame` in `ProjectBuildConfig.asset` lacks `LEVELPLAYHELPER_NO_ADS` | Add the define to the paid profiles and `'!LEVELPLAYHELPER_NO_ADS'` to the Free ones (ignore if the paid edition shows ads) |
 | `free-no-ads` | Fail | A Free Android/iOS profile defines `LEVELPLAYHELPER_NO_ADS` | Replace it with `'!LEVELPLAYHELPER_NO_ADS'` |
 
-At run time `StartupSequence.ValidateRuntime()` logs an error 20 s after boot when there is no `ConsentGate` or it does not
+At run time `StartupSequence.ValidateRuntime()` logs an error after 20 s outside loading screens when there is no `ConsentGate` or it does not
 defer to the coordinator, and `TrackingConsent` sends the ATT alert anyway after `HostWaitFailsafeSeconds` (180 s) if nobody
 released it, so ads are never blocked forever.
 
