@@ -23,7 +23,7 @@ namespace Wagenheimer.LevelPlayHelper
 
         private const string AttId = "att";
 
-        /// <summary>Seconds after boot to wait before reporting a missing <see cref="ConsentGate"/>.</summary>
+        /// <summary>Seconds of play time (foreground, not loading) to wait before reporting a missing <see cref="ConsentGate"/>.</summary>
         public const float MissingGateReportSeconds = 20f;
 
         private static bool reported;
