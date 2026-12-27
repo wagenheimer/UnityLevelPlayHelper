@@ -67,8 +67,11 @@ namespace Wagenheimer.LevelPlayHelper
     /// Setup: add to a persistent GameObject in the first scene and fill in the
     /// App Key + Ad Unit IDs from the LevelPlay dashboard for each platform.
     /// Leave an Ad Unit ID empty to disable that format on that platform.
+    ///
+    /// Two more parts live in Runtime/Reliability: LevelPlayHelper.Initialization.cs (init retries and the cause of a
+    /// stall) and LevelPlayHelper.AdRecovery.cs (old, expired and late-reward ads).
     /// </summary>
-    public class LevelPlayHelper : MonoBehaviour
+    public partial class LevelPlayHelper : MonoBehaviour
     {
         #region Singleton
 
@@ -245,7 +248,6 @@ namespace Wagenheimer.LevelPlayHelper
         private Coroutine audioResumeFallback;
         private const float OfflineRecheckSeconds = 10f;
         private const float OfflineGiveUpSeconds = 60f;
-        private const int MaxInitAttempts = 8;
 
         /// <summary>Ring-buffer size of the central diagnostic log.</summary>
         private const int MaxLogEntries = 500;
@@ -542,14 +544,15 @@ namespace Wagenheimer.LevelPlayHelper
                 if (IsIos && trackingState == TrackingAuthorizationState.NotDetermined)
                     return "Waiting for the App Tracking Transparency answer before initializing the SDK...";
 
+                // A later attempt is running, but the cause found by the earlier ones is what explains the wait.
+                if (initProblem != LevelPlayInitProblem.None)
+                    return DescribeInitStall();
+
                 return $"Waiting for the SDK init callback ({(InitElapsedSeconds ?? 0f):F0}s elapsed)...";
             }
 
-            if (initState == SdkInitState.Failed)
-                return $"SDK init failed: {lastInitError}. The helper retries automatically.";
-
-            if (initState == SdkInitState.CallbackMissing && !usingEditorMockFallback)
-                return "The SDK init callback never arrived. In the Editor this is harmless (mock ads do not need it); on device check the App Key, network and the LevelPlay dashboard.";
+            if ((initState == SdkInitState.Failed || initState == SdkInitState.CallbackMissing) && !usingEditorMockFallback)
+                return DescribeInitStall();
 
             if (!EffectiveHasAppKey)
                 return "No App Key for this platform. Fill it in the Inspector.";
@@ -613,7 +616,8 @@ namespace Wagenheimer.LevelPlayHelper
             sb.AppendLine($"Network           : {Application.internetReachability}{(wasOffline ? " (deferring loads)" : string.Empty)}");
             sb.AppendLine($"App state         : {(isPaused ? "paused" : "active")}, uptime {Time.realtimeSinceStartup:F0}s");
             sb.AppendLine($"Full-screen busy  : {IsFullscreenBusy} (loading indicator={adLoadingRaised}, pending reward callback={onRewardSuccessCallback != null}, show watch armed={IsShowWatchArmed})");
-            sb.AppendLine($"Init failures     : {initFailureCount}");
+            sb.AppendLine($"Init calls        : {initCalls} (failures in a row: {initFailureCount}, waited {initWaitedSeconds:F0}s in the foreground)");
+            sb.AppendLine($"Init problem      : {InitProblem} ({initConnectionDetail ?? "connection not checked"})");
             sb.AppendLine();
             sb.AppendLine(interstitialDiagnostics.ToSummaryLine(IsInterstitialReady()));
             AppendLastError(sb, interstitialDiagnostics);
@@ -649,7 +653,7 @@ namespace Wagenheimer.LevelPlayHelper
             if (!diag.LastShowRequestedUtc.HasValue && !diag.LastLoadedAtUtc.HasValue)
                 return;
 
-            sb.AppendLine($"    timeline: loaded {Ago(diag.LastLoadedAtUtc)}, show requested {Ago(diag.LastShowRequestedUtc)}, displayed {Ago(diag.LastDisplayedUtc)}, closed {Ago(diag.LastClosedUtc)}");
+            sb.AppendLine($"    timeline: loaded {Ago(diag.LastLoadedAtUtc)} (old ads replaced: {diag.StaleAdsReplaced}), show requested {Ago(diag.LastShowRequestedUtc)}, displayed {Ago(diag.LastDisplayedUtc)}, closed {Ago(diag.LastClosedUtc)}");
         }
 
         private static string Ago(DateTime? utc) =>
@@ -746,13 +750,20 @@ namespace Wagenheimer.LevelPlayHelper
         /// <summary>
         /// Waits for com.wagenheimer.tracking to resolve ATT (and for any other
         /// <see cref="InitializationGate"/>), applies privacy settings and initializes the LevelPlay SDK.
-        /// Safe to call multiple times; a call while initializing and any call after a successful init
-        /// are ignored.
+        /// Safe to call multiple times: ignored while initializing and after a successful init. While the
+        /// helper is waiting to try again, a call brings the next attempt forward.
         /// </summary>
         public void Initialize()
         {
             if (isSdkInitialized || initState == SdkInitState.Initializing || waitingForInitializationGate)
                 return;
+
+            // Already started and waiting for its next attempt.
+            if (initSupervisor != null)
+            {
+                RequestInitNow("Initialize() was called");
+                return;
+            }
 
             // com.wagenheimer.tracking owns ATT; the SDK waits for its answer.
             InstallTrackingGate();
@@ -819,10 +830,8 @@ namespace Wagenheimer.LevelPlayHelper
         {
             yield return EnsureTrackingAuthorization();
 
-            ApplyPrivacySettings();
-
-            // Remove before adding: the SDK events are static, so a retry after a failed init
-            // would otherwise stack duplicate handlers and fire every callback N times.
+            // Remove before adding: the SDK events are static, so a second pass here would otherwise
+            // stack duplicate handlers and fire every callback N times.
             LevelPlay.OnInitSuccess -= OnInitSuccess;
             LevelPlay.OnInitFailed -= OnInitFailed;
             LevelPlay.OnInitSuccess += OnInitSuccess;
@@ -837,9 +846,9 @@ namespace Wagenheimer.LevelPlayHelper
                 LevelPlay.SetAdaptersDebug(true);
 
             LogAd(AdLogLevel.Info, $"Initializing LevelPlay SDK... (app key {Mask(appKey)}, plugin {LevelPlay.PluginVersion}{(testSuiteActive ? ", test suite ON" : string.Empty)}{(AdaptersDebugEnabled ? ", adapters debug ON" : string.Empty)})");
-            LevelPlay.Init(appKey);
 
-            StartCoroutine(InitWatchdog());
+            // Calls LevelPlay.Init() and keeps trying until the SDK answers (LevelPlayHelper.Initialization.cs).
+            StartInitSupervisor(appKey);
         }
 
         private static bool trackingGateInstalled;
@@ -943,69 +952,6 @@ namespace Wagenheimer.LevelPlayHelper
             catch (Exception e) { Debug.LogError($"[LevelPlayHelper] ATT completion subscriber threw: {e.Message}"); }
         }
 
-        /// <summary>
-        /// How many times a stalled initialization is retried before it is reported as an error. The SDK
-        /// init is cheap and idempotent, and a missed callback is often just a network hiccup on the
-        /// mediation side (Sentry SANTAS-HOLIDAY-N), so one retry recovers more players than it costs.
-        /// </summary>
-        private const int MaxInitRetries = 1;
-
-        private int initRetries;
-
-        /// <summary>
-        /// Guards against the SDK init callback never arriving. In the Editor the mock ads work
-        /// without <c>OnInitSuccess</c>, so the ad objects are created anyway; on device the stall is
-        /// retried once. It stays a warning even then: other players of the same build initialize normally, so it is
-        /// the device or network (ad blockers included), and the state is kept for the debug overlay.
-        /// </summary>
-        private IEnumerator InitWatchdog()
-        {
-            const float timeoutSeconds = 6f;
-            yield return new WaitForSecondsRealtime(timeoutSeconds);
-
-            if (isSdkInitialized || initState != SdkInitState.Initializing)
-                yield break;
-
-            initState = SdkInitState.CallbackMissing;
-
-#if UNITY_EDITOR
-            usingEditorMockFallback = true;
-            LogAd(AdLogLevel.Warning, $"SDK init callback did not arrive after {timeoutSeconds:F0}s. Editor mock ads do not need it - creating ad objects anyway.");
-            CreateAdObjects();
-            LoadAllAds();
-#else
-            // A slow device or network can take longer than this, and OnInitSuccess still works afterwards,
-            // so the first notice is only a warning; a second look 24 s later decides what to do.
-            LogAd(AdLogLevel.Warning, $"SDK init callback did not arrive after {timeoutSeconds:F0}s (network={Application.internetReachability}). Still waiting.");
-            yield return new WaitForSecondsRealtime(24f);
-
-            if (isSdkInitialized || initState != SdkInitState.CallbackMissing)
-                yield break;
-
-            // Offline the SDK cannot initialize; that is the player's connection, not a setup problem.
-            if (Application.internetReachability == NetworkReachability.NotReachable)
-            {
-                LogAd(AdLogLevel.Warning, "SDK init callback still missing after 30s while the device is offline.");
-                yield break;
-            }
-
-            if (initRetries < MaxInitRetries)
-            {
-                initRetries++;
-                LogAd(AdLogLevel.Warning, $"SDK init callback still missing after 30s. Retrying LevelPlay.Init() (attempt {initRetries}/{MaxInitRetries}).");
-
-                // InitializeRoutine re-subscribes the SDK callbacks (removing the old ones first) and
-                // starts a new watchdog, so a retry gets its own full timeout window.
-                initState = SdkInitState.Initializing;
-                initStartedUtc = DateTime.UtcNow;
-                StartCoroutine(InitializeRoutine(AppKey));
-                yield break;
-            }
-
-            LogAd(AdLogLevel.Warning, "SDK init callback still missing after 30s and one retry. Check the App Key, the network connection and the LevelPlay dashboard setup.");
-#endif
-        }
-
         private void ApplyPrivacySettings()
         {
             if (!consentConfig.enableGDPRConsent && !consentConfig.ccpaOptOut && !consentConfig.coppaChildDirected)
@@ -1045,34 +991,16 @@ namespace Wagenheimer.LevelPlayHelper
             isSdkInitialized = true;
             initState = SdkInitState.Initialized;
             initFailureCount = 0;
-            LogAd(AdLogLevel.Success, $"SDK initialized successfully ({(InitElapsedSeconds ?? 0f):F1}s after Init).");
+            LogAd(AdLogLevel.Success, initCalls > 1
+                ? $"SDK initialized after {initCalls} Init() calls and {initWaitedSeconds:F0}s (was: {LevelPlayInitReport.Describe(initProblem)})."
+                : $"SDK initialized successfully ({(InitElapsedSeconds ?? 0f):F1}s after Init).");
 
-            CreateAdObjects();
-            LoadAllAds();
+            CreateAdObjects(); // also loads them
 
             Raise(OnSdkInitialized, config, nameof(OnSdkInitialized));
 
             if (enableTestSuite)
                 LevelPlay.LaunchTestSuite();
-        }
-
-        private void OnInitFailed(LevelPlayInitError error)
-        {
-            initState = SdkInitState.Failed;
-            initFailureCount++;
-            lastInitError = $"{error?.ErrorCode}: {error?.ErrorMessage ?? "no details"}";
-            Raise(OnSdkInitializeFailed, error?.ErrorMessage ?? "unknown", nameof(OnSdkInitializeFailed));
-
-            if (initFailureCount >= MaxInitAttempts)
-            {
-                LogAd(AdLogLevel.Error, $"SDK initialization failed {initFailureCount} times ({lastInitError}). Giving up until the app resumes or Initialize() is called again.");
-                return;
-            }
-
-            float delay = Mathf.Min(60f, 5f * Mathf.Pow(2f, initFailureCount - 1)) * UnityEngine.Random.Range(0.8f, 1.2f);
-            LogAd(AdLogLevel.Warning, $"SDK initialization failed ({lastInitError}). Attempt {initFailureCount}/{MaxInitAttempts}, retrying in {delay:F0}s.");
-            CancelInvoke(nameof(Initialize));
-            Invoke(nameof(Initialize), delay);
         }
 
         private void CreateAdObjects()
@@ -1081,8 +1009,24 @@ namespace Wagenheimer.LevelPlayHelper
                 return;
 
             adObjectsCreated = true;
+            loadReachability = ConnectivityProbe.Reachability();
             StartCoroutine(LoadWatchdogRoutine());
 
+            CreateInterstitialObject();
+            CreateRewardedObject();
+
+            bannerDiagnostics.Configured = !string.IsNullOrEmpty(BannerAdUnitId);
+            bannerDiagnostics.UsesMockId = UsesMockBannerId;
+            bannerDiagnostics.AdUnitId = EffectiveBannerAdUnitId;
+            bannerDiagnostics.State = EffectiveHasBannerAdUnit ? AdFormatState.Idle : AdFormatState.NotConfigured;
+
+            LoadAllAds();
+        }
+
+        // Separate from CreateAdObjects because an old or expired ad is replaced by a new object.
+
+        private void CreateInterstitialObject()
+        {
             var interstitialId = EffectiveInterstitialAdUnitId;
             if (!string.IsNullOrEmpty(interstitialId))
             {
@@ -1109,7 +1053,10 @@ namespace Wagenheimer.LevelPlayHelper
                 interstitialDiagnostics.State = AdFormatState.NotConfigured;
                 LogAd(AdLogLevel.Info, "No interstitial ad unit configured for this platform.");
             }
+        }
 
+        private void CreateRewardedObject()
+        {
             var rewardedId = EffectiveRewardedAdUnitId;
             if (!string.IsNullOrEmpty(rewardedId))
             {
@@ -1137,13 +1084,6 @@ namespace Wagenheimer.LevelPlayHelper
                 rewardedDiagnostics.State = AdFormatState.NotConfigured;
                 LogAd(AdLogLevel.Info, "No rewarded ad unit configured for this platform.");
             }
-
-            bannerDiagnostics.Configured = !string.IsNullOrEmpty(BannerAdUnitId);
-            bannerDiagnostics.UsesMockId = UsesMockBannerId;
-            bannerDiagnostics.AdUnitId = EffectiveBannerAdUnitId;
-            bannerDiagnostics.State = EffectiveHasBannerAdUnit ? AdFormatState.Idle : AdFormatState.NotConfigured;
-
-            LoadAllAds();
         }
 
         #endregion
@@ -1362,28 +1302,25 @@ namespace Wagenheimer.LevelPlayHelper
         }
 
         /// <summary>
-        /// Records a failed load and schedules the next attempt, or pauses loading once the retry
-        /// budget is spent (resumed by a show request, an app resume or <see cref="ForceReloadAds"/>).
+        /// Records a failed load and schedules the next attempt. Once the quick retries are spent it goes on every
+        /// ~5 minutes; a show request, an app resume, a network change or <see cref="ForceReloadAds"/> starts over.
         /// Load failures are logged as warnings: no-fill is routine and must not become a crash-reporter event.
         /// </summary>
         private void ScheduleLoadRetry(AdFormatDiagnostics diag, string errorCode, string errorMessage, int attempt, string retryMethod)
         {
             bool exhausted = attempt >= MaxLoadRetryAttempts;
-            float delay = exhausted ? 0f : GetRetryDelay(attempt);
+            float delay = exhausted
+                ? ReliabilityRules.SlowLoadRetrySeconds * UnityEngine.Random.Range(0.8f, 1.2f)
+                : GetRetryDelay(attempt);
             MarkLoadFailed(diag, errorCode, errorMessage, delay);
 
             string noFillTag = errorCode == NoFillErrorCode.ToString() ? " [no fill]" : string.Empty;
             string reason = $"{errorCode ?? "?"}: {errorMessage ?? "no details"}{noFillTag}";
 
-            if (exhausted)
-            {
-                diag.RetriesExhausted = true;
-                diag.NextRetryAtUtc = null;
-                LogAd(AdLogLevel.Warning, $"{diag.Format} LOAD FAILED ({reason}), attempt {attempt}. Retry budget spent - loads paused until the player asks for an ad, the app resumes or ForceReloadAds().");
-                return;
-            }
-
-            LogAd(AdLogLevel.Warning, $"{diag.Format} LOAD FAILED ({reason}). Retry {attempt}/{MaxLoadRetryAttempts} in {delay:F0}s.");
+            diag.RetriesExhausted = exhausted;
+            LogAd(AdLogLevel.Warning, exhausted
+                ? $"{diag.Format} LOAD FAILED ({reason}), attempt {attempt}. Quick retries spent - next one in {delay:F0}s."
+                : $"{diag.Format} LOAD FAILED ({reason}). Retry {attempt}/{MaxLoadRetryAttempts} in {delay:F0}s.");
 
             CancelInvoke(retryMethod);
             Invoke(retryMethod, delay);
@@ -1420,6 +1357,9 @@ namespace Wagenheimer.LevelPlayHelper
 
                 if (isPaused || IsFullscreenBusy)
                     continue;
+
+                ReloadOnNetworkChange();
+                ReplaceStaleAds();
 
                 if (isInterstitialLoading && IsLoadStuck(interstitialDiagnostics))
                 {
@@ -1541,6 +1481,13 @@ namespace Wagenheimer.LevelPlayHelper
 
         public void ShowInterstitial()
         {
+            // The player is waiting for a rewarded ad: an interstitial now would block its load (error 629).
+            if (IsRecoveringExpiredAd)
+            {
+                LogAd(AdLogLevel.Warning, "Interstitial SHOW ignored: a rewarded ad is about to be shown.");
+                return;
+            }
+
             if (!IsInterstitialReady())
             {
                 LogAd(AdLogLevel.Warning, $"Interstitial not ready yet (state={interstitialDiagnostics.State}).");
@@ -1560,14 +1507,21 @@ namespace Wagenheimer.LevelPlayHelper
         {
             // Double tap: the first request is still opening. A second ShowAd() is refused by the SDK (630, "Ad is
             // already showing"), and that failure used to discard the reward of the ad on screen.
-            if (onRewardSuccessCallback != null && IsFullscreenBusy)
+            if (onRewardSuccessCallback != null && (IsFullscreenBusy || IsRecoveringExpiredAd))
             {
                 LogAd(AdLogLevel.Warning, "Rewarded SHOW ignored: the previous request is still in progress.");
                 return;
             }
 
+            // The previous ad has just closed and its reward was still awaited: report that close first.
+            if (rewardGrace != null)
+                SettleRewardedClose();
+
+            expiredRetryUsed = false;
+
             if (IsRewardedAdReady())
             {
+                lateRewardCallback = null; // from here on a reward belongs to this request
                 if (onRewardSuccessCallback != null)
                     LogAd(AdLogLevel.Warning, "A previous rewarded request was still pending - its callback is replaced.");
 
@@ -1627,6 +1581,7 @@ namespace Wagenheimer.LevelPlayHelper
             diag.ShowsRequested++;
             diag.LastShowRequestedUtc = DateTime.UtcNow;
             diag.LastDisplayLatencySeconds = null;
+            diag.ClosedSinceShow = false;
             LogAd(AdLogLevel.Info, $"{format} SHOW requested (state={diag.State}, adUnit={diag.AdUnitId}, lastNetwork={diag.LastAdNetwork ?? "-"}, net={Application.internetReachability}, paused={isPaused}).");
 
             StopShowWatch();
@@ -1718,8 +1673,9 @@ namespace Wagenheimer.LevelPlayHelper
             MarkFullscreenFree();
             EndAdLoading();
 
-            if (format == RewardedFormat)
-                onRewardSuccessCallback = null;
+            // The ad can still appear and be watched: keep the reward for that case.
+            if (format == RewardedFormat && onRewardSuccessCallback != null)
+                KeepForLateReward(ReliabilityRules.LateRewardAfterTimeoutSeconds);
 
             Raise(OnAdDisplayFailed, format, "show timeout", nameof(OnAdDisplayFailed));
             ScheduleReloadSoon();
@@ -1928,6 +1884,10 @@ namespace Wagenheimer.LevelPlayHelper
         {
             StopShowWatch();
             EndAdLoading();
+
+            if (IgnoreDisplayedAfterClose(interstitialDiagnostics, adInfo))
+                return;
+
             MarkDisplayed(interstitialDiagnostics, adInfo);
             PauseGameAudio(); // again: a show that timed out can still appear late
             LogAd(AdLogLevel.Info, $"Interstitial displayed{FormatDisplayLatency(interstitialDiagnostics)}.");
@@ -1936,14 +1896,19 @@ namespace Wagenheimer.LevelPlayHelper
 
         private void OnInterstitialDisplayFailed(LevelPlayAdInfo adInfo, LevelPlayAdError error)
         {
+            var kind = ReliabilityRules.ClassifyDisplayError(error?.ErrorCode ?? 0, error?.ErrorMessage);
+            if (HandleAlreadyShowing(interstitialDiagnostics, kind, error))
+                return;
+
             StopShowWatch();
-            interstitialDiagnostics.State = AdFormatState.Failed;
-            interstitialDiagnostics.LastErrorCode = error?.ErrorCode.ToString();
-            interstitialDiagnostics.LastErrorMessage = error?.ErrorMessage;
-            interstitialDiagnostics.LastErrorAtUtc = DateTime.UtcNow;
-            LogAd(DisplayFailedLevel(error), $"Interstitial DISPLAY FAILED ({error?.ErrorCode}: {error?.ErrorMessage ?? "no details"}).");
+            RecordDisplayFailure(interstitialDiagnostics, kind, error);
             MarkFullscreenFree();
             EndAdLoading();
+
+            // Not shown again by itself: an interstitial some seconds later would interrupt the game.
+            if (kind == DisplayErrorKind.Expired)
+                StartCoroutine(ReplaceAdNextFrame(interstitialDiagnostics));
+
             Raise(OnAdDisplayFailed, InterstitialFormat, error?.ErrorMessage ?? "unknown", nameof(OnAdDisplayFailed));
             LoadAllAds();
         }
@@ -1952,6 +1917,7 @@ namespace Wagenheimer.LevelPlayHelper
         {
             StopShowWatch();
             interstitialDiagnostics.State = AdFormatState.Closed;
+            interstitialDiagnostics.ClosedSinceShow = true;
             interstitialDiagnostics.LastClosedUtc = DateTime.UtcNow;
             LogAd(AdLogLevel.Info, "Interstitial closed.");
             MarkFullscreenFree();
@@ -1998,6 +1964,10 @@ namespace Wagenheimer.LevelPlayHelper
         {
             StopShowWatch();
             EndAdLoading();
+
+            if (IgnoreDisplayedAfterClose(rewardedDiagnostics, adInfo))
+                return;
+
             MarkDisplayed(rewardedDiagnostics, adInfo);
             PauseGameAudio(); // again: a show that timed out can still appear late
             LogAd(AdLogLevel.Info, $"Rewarded ad displayed{FormatDisplayLatency(rewardedDiagnostics)}.");
@@ -2008,28 +1978,75 @@ namespace Wagenheimer.LevelPlayHelper
         /// Log level for a failed ad display. "Render process was killed by the system" (code 509) means Android
         /// reclaimed the ad WebView's process under memory pressure: nothing the game can fix, and the helper
         /// already recovers by reloading the ads, so it is a warning and not a crash-reporting error
-        /// (Sentry SANTAS-HOLIDAY-1P). Every other display failure stays an error.
+        /// (Sentry SANTAS-HOLIDAY-1P). An expired ad (SANTAS-HOLIDAY-2D) and a capped placement are warnings too:
+        /// the first is replaced and the second is the dashboard's own rule. Every other failure stays an error.
         /// </summary>
-        private static AdLogLevel DisplayFailedLevel(LevelPlayAdError error)
+        private static AdLogLevel DisplayFailedLevel(DisplayErrorKind kind) =>
+            kind == DisplayErrorKind.Other ? AdLogLevel.Error : AdLogLevel.Warning;
+
+        /// <summary>
+        /// Error 630: a second ShowAd() while an ad is on screen or opening. The first ad goes on, so the paused audio, the
+        /// busy flag and its reward stay as they are; its own callbacks end that request.
+        /// </summary>
+        private bool HandleAlreadyShowing(AdFormatDiagnostics refused, DisplayErrorKind kind, LevelPlayAdError error)
         {
-            var message = error?.ErrorMessage;
-            bool killedBySystem = message != null &&
-                message.IndexOf("Render process was killed", StringComparison.OrdinalIgnoreCase) >= 0;
-            return killedBySystem ? AdLogLevel.Warning : AdLogLevel.Error;
+            if (kind != DisplayErrorKind.AlreadyShowing)
+                return false;
+
+            var other = refused == rewardedDiagnostics ? interstitialDiagnostics : rewardedDiagnostics;
+            bool otherOnScreen = other.State == AdFormatState.Showing;
+
+            // The refused call armed a new watchdog. With an ad already on screen it would report a timeout in the middle
+            // of that ad. While the first ad is still opening it stays, because it is the only one left.
+            if (otherOnScreen || refused.State == AdFormatState.Showing)
+                StopShowWatch();
+
+            EndAdLoading();
+            LogAd(AdLogLevel.Warning, $"{refused.Format} SHOW refused (630): an ad is already on screen.");
+
+            // The ad on screen is of the other format and will not answer for this request.
+            if (otherOnScreen)
+            {
+                if (refused == rewardedDiagnostics)
+                    onRewardSuccessCallback = null;
+                Raise(OnAdDisplayFailed, refused.Format, error?.ErrorMessage ?? "another ad is showing", nameof(OnAdDisplayFailed));
+            }
+
+            return true;
+        }
+
+        private void RecordDisplayFailure(AdFormatDiagnostics diag, DisplayErrorKind kind, LevelPlayAdError error)
+        {
+            // A capped ad is still loaded; "Failed" would make the overlay and the checks treat it as lost.
+            diag.State = kind == DisplayErrorKind.KeepLoaded ? AdFormatState.Ready : AdFormatState.Failed;
+            diag.LastErrorCode = error?.ErrorCode.ToString();
+            diag.LastErrorMessage = error?.ErrorMessage;
+            diag.LastErrorAtUtc = DateTime.UtcNow;
+            LogAd(DisplayFailedLevel(kind), $"{diag.Format} DISPLAY FAILED ({error?.ErrorCode}: {error?.ErrorMessage ?? "no details"}).");
         }
 
         private void OnRewardedDisplayFailed(LevelPlayAdInfo adInfo, LevelPlayAdError error)
         {
+            var kind = ReliabilityRules.ClassifyDisplayError(error?.ErrorCode ?? 0, error?.ErrorMessage);
+            if (HandleAlreadyShowing(rewardedDiagnostics, kind, error))
+                return;
+
             StopShowWatch();
-            rewardedDiagnostics.State = AdFormatState.Failed;
-            rewardedDiagnostics.LastErrorCode = error?.ErrorCode.ToString();
-            rewardedDiagnostics.LastErrorMessage = error?.ErrorMessage;
-            rewardedDiagnostics.LastErrorAtUtc = DateTime.UtcNow;
-            LogAd(DisplayFailedLevel(error), $"Rewarded DISPLAY FAILED ({error?.ErrorCode}: {error?.ErrorMessage ?? "no details"}).");
+            RecordDisplayFailure(rewardedDiagnostics, kind, error);
+
+            // The player is waiting for the reward: load another ad and show it instead of failing.
+            if (kind == DisplayErrorKind.Expired && TryRecoverExpiredRewarded())
+                return;
+
             MarkFullscreenFree();
             EndAdLoading();
-            Raise(OnAdDisplayFailed, RewardedFormat, error?.ErrorMessage ?? "unknown", nameof(OnAdDisplayFailed));
+
+            if (kind == DisplayErrorKind.Expired)
+                StartCoroutine(ReplaceAdNextFrame(rewardedDiagnostics));
+
+            // Cleared before the event: a subscriber may ask for another ad right there.
             onRewardSuccessCallback = null;
+            Raise(OnAdDisplayFailed, RewardedFormat, error?.ErrorMessage ?? "unknown", nameof(OnAdDisplayFailed));
             LoadAllAds();
         }
 
@@ -2037,43 +2054,52 @@ namespace Wagenheimer.LevelPlayHelper
         {
             LogAd(AdLogLevel.Success, $"Reward received: {reward?.Amount} {reward?.Name}");
 
-            // Consume the callback here so a later OnAdClosed cannot grant a second time.
-            var callback = onRewardSuccessCallback;
-            onRewardSuccessCallback = null;
+            // Consumed here so neither a duplicate event nor a later OnAdClosed can grant a second time.
+            var callback = TakeRewardCallback();
 
             if (callback == null)
-                LogAd(AdLogLevel.Warning, "Reward received but no request is pending (late reward after a timeout, or a duplicate event).");
+                LogAd(AdLogLevel.Warning, "Reward received but no request is pending (a duplicate event, or a reward long after its ad).");
 
             Raise(callback, "reward callback");
             Raise(OnRewardedAdGranted, nameof(OnRewardedAdGranted));
+
+            // The ad had closed first and the game has not been told yet.
+            if (rewardGrace != null)
+                SettleRewardedClose();
         }
 
         private void OnRewardedClosed(LevelPlayAdInfo adInfo)
         {
             StopShowWatch();
             rewardedDiagnostics.State = AdFormatState.Closed;
+            rewardedDiagnostics.ClosedSinceShow = true;
             rewardedDiagnostics.LastClosedUtc = DateTime.UtcNow;
             LogAd(AdLogLevel.Info, "Rewarded ad closed.");
-            ResumeGameAudio();
-            Raise(OnAdClosed, RewardedFormat, nameof(OnAdClosed));
-
-#if UNITY_EDITOR
-            // The Editor mock rewarded ad does not raise OnAdRewarded in every SDK configuration. Treat a
-            // close with a still-pending callback as earned so Play mode testing is not a dead end.
-            // Editor only: on a device a pending callback means the player skipped the ad.
-            var pending = onRewardSuccessCallback;
-            if (pending != null)
-            {
-                LogAd(AdLogLevel.Warning, "Editor mock rewarded ad closed without the reward callback - granting anyway (Editor only).");
-                onRewardSuccessCallback = null;
-                Raise(pending, "reward callback");
-                Raise(OnRewardedAdGranted, nameof(OnRewardedAdGranted));
-            }
-#endif
-
-            onRewardSuccessCallback = null;
             MarkFullscreenFree();
             EndAdLoading();
+
+            if (onRewardSuccessCallback == null)
+            {
+                Raise(OnAdClosed, RewardedFormat, nameof(OnAdClosed));
+            }
+            else if (UseEditorMockRules)
+            {
+                // The Editor mock rewarded ad does not raise OnAdRewarded in every SDK configuration. Treat a
+                // close with a still-pending callback as earned so Play mode testing is not a dead end.
+                // Editor only: on a device a pending callback means a skipped ad or a reward still on its way.
+                Raise(OnAdClosed, RewardedFormat, nameof(OnAdClosed));
+                LogAd(AdLogLevel.Warning, "Editor mock rewarded ad closed without the reward callback - granting anyway (Editor only).");
+                Raise(TakeRewardCallback(), "reward callback");
+                Raise(OnRewardedAdGranted, nameof(OnRewardedAdGranted));
+            }
+            else
+            {
+                // A close already waiting would lose its coroutine handle.
+                if (rewardGrace != null)
+                    StopCoroutine(rewardGrace);
+                rewardGrace = StartCoroutine(RewardGraceRoutine());
+            }
+
             LoadAllAds();
         }
 
@@ -2138,19 +2164,12 @@ namespace Wagenheimer.LevelPlayHelper
         private void OnBannerLoadFailed(LevelPlayAdError error)
         {
             int attempt = bannerDiagnostics.RetryAttempt + 1;
-            float delay = Mathf.Min(300f, 30f * Mathf.Pow(2f, attempt - 1));
+            float delay = Mathf.Min(ReliabilityRules.SlowLoadRetrySeconds, 30f * Mathf.Pow(2f, attempt - 1));
             MarkLoadFailed(bannerDiagnostics, error?.ErrorCode.ToString(), error?.ErrorMessage, delay);
             Raise(OnAdLoadFailed, BannerFormat, error?.ErrorMessage ?? "unknown", nameof(OnAdLoadFailed));
 
-            if (attempt >= MaxLoadRetryAttempts)
-            {
-                bannerDiagnostics.RetriesExhausted = true;
-                bannerDiagnostics.NextRetryAtUtc = null;
-                LogAd(AdLogLevel.Warning, $"Banner LOAD FAILED ({error?.ErrorCode}: {error?.ErrorMessage}). Retry budget spent - paused until the app resumes.");
-                return;
-            }
-
-            LogAd(AdLogLevel.Warning, $"Banner LOAD FAILED ({error?.ErrorCode}: {error?.ErrorMessage}). Retry {attempt}/{MaxLoadRetryAttempts} in {delay:F0}s.");
+            // The delay is capped at 5 minutes, so it can go on for the whole session.
+            LogAd(AdLogLevel.Warning, $"Banner LOAD FAILED ({error?.ErrorCode}: {error?.ErrorMessage}). Attempt {attempt}, next one in {delay:F0}s.");
             CancelInvoke(nameof(BannerRetryLoad));
             Invoke(nameof(BannerRetryLoad), delay);
         }
@@ -2258,6 +2277,7 @@ namespace Wagenheimer.LevelPlayHelper
             if (paused)
             {
                 pausedAtUtc = DateTime.UtcNow;
+                pauseCount++;
                 LogAd(AdLogLevel.Info, "App paused.");
                 CancelLoadRetries();
                 return;
@@ -2267,17 +2287,20 @@ namespace Wagenheimer.LevelPlayHelper
             pausedAtUtc = null;
             LogAd(AdLogLevel.Info, $"App resumed after {away:F0}s (net={Application.internetReachability}, fullscreenBusy={IsFullscreenBusy}).");
 
-            if (initState == SdkInitState.Failed && !isSdkInitialized)
+            if (!isSdkInitialized && initSupervisor != null)
             {
-                initFailureCount = 0;
-                CancelInvoke(nameof(Initialize));
-                Initialize();
+                RequestInitNow("the app resumed");
                 return;
             }
 
             if (!adObjectsCreated || !CanLoadAds)
                 return;
 
+            // The seconds in the background do not count for a load in flight: its answer is probably queued.
+            RestartLoadClock(interstitialDiagnostics);
+            RestartLoadClock(rewardedDiagnostics);
+
+            ReplaceStaleAds();
             ResetRetryBudget();
             LoadAllAds();
 
@@ -2286,6 +2309,12 @@ namespace Wagenheimer.LevelPlayHelper
                 bannerDiagnostics.RetryAttempt = 0;
                 BannerRetryLoad();
             }
+        }
+
+        private static void RestartLoadClock(AdFormatDiagnostics diag)
+        {
+            if (diag.IsLoading)
+                diag.LoadingSinceUtc = DateTime.UtcNow;
         }
 
         #endregion
@@ -2310,36 +2339,44 @@ namespace Wagenheimer.LevelPlayHelper
             LevelPlay.OnInitSuccess -= OnInitSuccess;
             LevelPlay.OnInitFailed -= OnInitFailed;
 
-            if (interstitialAd != null)
-            {
-                interstitialAd.OnAdLoaded -= OnInterstitialLoaded;
-                interstitialAd.OnAdLoadFailed -= OnInterstitialLoadFailed;
-                interstitialAd.OnAdDisplayed -= OnInterstitialDisplayed;
-                interstitialAd.OnAdDisplayFailed -= OnInterstitialDisplayFailed;
-                interstitialAd.OnAdClosed -= OnInterstitialClosedInternal;
-                interstitialAd.OnAdClicked -= OnInterstitialClicked;
-                interstitialAd.OnAdInfoChanged -= OnInterstitialInfoChanged;
-                interstitialAd.OnAdImpressionDataReady -= OnImpressionDataReadyInternal;
-                interstitialAd.DestroyAd();
-                interstitialAd = null;
-            }
-
-            if (rewardedAd != null)
-            {
-                rewardedAd.OnAdLoaded -= OnRewardedLoaded;
-                rewardedAd.OnAdLoadFailed -= OnRewardedLoadFailed;
-                rewardedAd.OnAdDisplayed -= OnRewardedDisplayed;
-                rewardedAd.OnAdDisplayFailed -= OnRewardedDisplayFailed;
-                rewardedAd.OnAdRewarded -= OnRewardedReceived;
-                rewardedAd.OnAdClosed -= OnRewardedClosed;
-                rewardedAd.OnAdClicked -= OnRewardedClicked;
-                rewardedAd.OnAdInfoChanged -= OnRewardedInfoChanged;
-                rewardedAd.OnAdImpressionDataReady -= OnImpressionDataReadyInternal;
-                rewardedAd.DestroyAd();
-                rewardedAd = null;
-            }
-
+            DestroyInterstitialObject();
+            DestroyRewardedObject();
             DestroyBanner();
+        }
+
+        private void DestroyInterstitialObject()
+        {
+            if (interstitialAd == null)
+                return;
+
+            interstitialAd.OnAdLoaded -= OnInterstitialLoaded;
+            interstitialAd.OnAdLoadFailed -= OnInterstitialLoadFailed;
+            interstitialAd.OnAdDisplayed -= OnInterstitialDisplayed;
+            interstitialAd.OnAdDisplayFailed -= OnInterstitialDisplayFailed;
+            interstitialAd.OnAdClosed -= OnInterstitialClosedInternal;
+            interstitialAd.OnAdClicked -= OnInterstitialClicked;
+            interstitialAd.OnAdInfoChanged -= OnInterstitialInfoChanged;
+            interstitialAd.OnAdImpressionDataReady -= OnImpressionDataReadyInternal;
+            interstitialAd.DestroyAd();
+            interstitialAd = null;
+        }
+
+        private void DestroyRewardedObject()
+        {
+            if (rewardedAd == null)
+                return;
+
+            rewardedAd.OnAdLoaded -= OnRewardedLoaded;
+            rewardedAd.OnAdLoadFailed -= OnRewardedLoadFailed;
+            rewardedAd.OnAdDisplayed -= OnRewardedDisplayed;
+            rewardedAd.OnAdDisplayFailed -= OnRewardedDisplayFailed;
+            rewardedAd.OnAdRewarded -= OnRewardedReceived;
+            rewardedAd.OnAdClosed -= OnRewardedClosed;
+            rewardedAd.OnAdClicked -= OnRewardedClicked;
+            rewardedAd.OnAdInfoChanged -= OnRewardedInfoChanged;
+            rewardedAd.OnAdImpressionDataReady -= OnImpressionDataReadyInternal;
+            rewardedAd.DestroyAd();
+            rewardedAd = null;
         }
 
         #endregion

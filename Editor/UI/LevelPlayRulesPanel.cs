@@ -122,6 +122,24 @@ namespace Wagenheimer.LevelPlayHelper.Editor
                 card.Add(f);
             }
 
+            var maxAge = serializedObject.FindProperty("maxAdAgeMinutes");
+            if (maxAge != null)
+            {
+                var f = new PropertyField(maxAge, "Replace Unused Ads After (minutes)");
+                f.Bind(serializedObject);
+                f.tooltip = "Networks refuse ads that were loaded too long ago. 0 = never replace them.";
+                card.Add(f);
+            }
+
+            var checkConnection = serializedObject.FindProperty("checkConnectionWhenInitFails");
+            if (checkConnection != null)
+            {
+                var f = new PropertyField(checkConnection, "Check Connection When Init Fails");
+                f.Bind(serializedObject);
+                f.tooltip = "Finds out if the player's internet or an ad blocker is why LevelPlay did not start. Sends no player data.";
+                card.Add(f);
+            }
+
             return card;
         }
 

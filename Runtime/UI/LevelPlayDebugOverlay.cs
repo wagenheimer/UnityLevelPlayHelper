@@ -307,7 +307,7 @@ namespace Wagenheimer.LevelPlayHelper.UI
             bool callbackMissing = helper.InitState == SdkInitState.CallbackMissing;
 
             DebugUi.SetBadge(_sdkBadge,
-                sdkReady ? "SDK READY" : callbackMissing ? "SDK CALLBACK MISSING" : "SDK PENDING",
+                sdkReady ? "SDK READY" : callbackMissing ? "SDK NOT ANSWERING" : "SDK PENDING",
                 sdkReady ? DebugUi.Green : callbackMissing ? DebugUi.Orange : DebugUi.Amber);
 
             DebugUi.SetBadge(_platformBadge,
@@ -331,6 +331,8 @@ namespace Wagenheimer.LevelPlayHelper.UI
             muted.Append("    Banner: ").Append(helper.IsBannerCreated ? "created" : "not created");
             if (!string.IsNullOrEmpty(helper.LastInitError))
                 muted.Append("    Last init error: ").Append(helper.LastInitError);
+            if (helper.InitProblem != LevelPlayInitProblem.None)
+                muted.Append("    Cause: ").Append(helper.InitProblem).Append(" (Init() x").Append(helper.InitCallCount).Append(')');
             _statusMutedLine.text = muted.ToString();
         }
 

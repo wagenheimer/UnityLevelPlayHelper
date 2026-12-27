@@ -1,0 +1,27 @@
+{
+    "name": "Wagenheimer.LevelPlayHelper.Tests",
+    "rootNamespace": "Wagenheimer.LevelPlayHelper.Tests",
+    "references": [
+        "Wagenheimer.LevelPlayHelper",
+        "Unity.LevelPlay",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [
+        "WebGL",
+        "Lumin",
+        "Switch"
+    ],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -5,12 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.10.0] - 2026-12-22
+## [Unreleased]
 
 ### Added
-- PrivacyChoiceButton, a no-code 'Change my privacy choice' button
+- **LevelPlay init never gives up**: `LevelPlay.Init()` is called again after growing waits (30 s up to 5 min of play time) for the
+  whole session, and at once when the network changes, the app resumes or `Initialize()` is called. Before, a stalled init was
+  retried once and ads stayed off until the game was restarted (`LevelPlayHelper.Initialization.cs`).
+- **Cause of a stalled init**: `ConnectivityProbe` checks the internet and the LevelPlay server, and `OnInitProblem`,
+  `InitProblem`, the report and the overlay say if the player is offline, without internet, behind an ad blocker or if the SDK
+  is stuck. No player data is sent. Turn it off with `checkConnectionWhenInitFails`.
+- **Sentry reports**: with `io.sentry.unity` 4+ the cause is sent as a warning grouped by cause, and as an error only when the
+  developer has to act (`Runtime/Sentry`). Opt out with `LEVELPLAYHELPER_DISABLE_SENTRY`.
+- **Old ads are replaced** after `maxAdAgeMinutes` (55) without being shown, and on resume, so a player who leaves the game open
+  for hours does not hit "Ad expired" (Unity Ads 52200, LevelPlay 628).
+- **Expired rewarded ads recover**: another ad is loaded and shown within 8 s and the reward is kept, once per tap.
+- Tests for all of the above (`Tests/Runtime`).
 
-## [Unreleased]
+### Changed
+- `OnAdClosed` for a rewarded ad waits up to 1 s when no reward arrived yet. Ads that paid the reward are not delayed.
+- Loads go on every ~5 min after ten failures, and start over when the network changes, instead of stopping.
+- Expired and capped ads are logged as warnings, and a capped ad (524, 530) is kept instead of being marked as failed.
+- The console no longer logs an error after eight init failures; `OnInitProblem` covers it.
+- `package.json` declares the built-in `com.unity.modules.unitywebrequest`.
+
+### Fixed
+- **Lost rewards**: a reward that arrived after `OnAdClosed`, or after a show timeout, was dropped. A second `ShowAd()` refused with
+  630 also dropped the reward of the ad on screen.
+- A rewarded request made inside `OnAdDisplayFailed` lost its callback.
+- "Displayed" arriving after "closed" muted the game for up to 2 minutes.
+- Time in the background counted as waiting for the SDK, and two init watchdogs could overlap and mark a fresh attempt as stalled.
+- A double tap on a rewarded button dropped the reward, and slow loading was reported as "No ConsentGate found" (5770e2e).
+
+## [3.10.0] - 2026-12-22
 
 ### Added
 - `PrivacyChoiceButton`: drop it on the Options/Extras "Change my privacy choice" button. It reopens the consent dialog

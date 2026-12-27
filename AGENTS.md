@@ -18,3 +18,11 @@ Every game that uses this package gets one fixed sequence, run by `StartupModalC
 
 ## com.wagenheimer.tracking e' obrigatorio com LevelPlay
 Nunca remova `com.wagenheimer.tracking` de um jogo que usa este pacote: ele e' dono do ATT/`NSUserTrackingUsageDescription` e o `LevelPlay.Init()` espera `TrackingConsent.IsResolved`. O `TrackingPackageInstaller` instala sozinho (v0.11.2) quando falta; o `TrackingBuildGuard` falha o build iOS se faltar; a checklist marca Fail.
+
+## Reliability (Runtime/Reliability)
+- `LevelPlay.Init()` is called only by the init supervisor (`LevelPlayHelper.Initialization.cs`), which never gives up. To try sooner, use `RequestInitNow`; do not add another timer or watchdog.
+- Waits, thresholds and error codes live in `ReliabilityRules.cs`, without Unity objects, and are covered by `Tests/Runtime`. Change a number there and update the README table.
+- `LevelPlayInitReport` and the connection check must never carry anything that identifies the player (ids, IP, consent answer, App Key).
+- Report as Error only what the developer can fix. The player's connection or an ad blocker is a warning.
+- `Runtime/Sentry` compiles only with `io.sentry.unity` installed. The main assembly must keep compiling without it.
+- Tests: add `"testables": ["com.wagenheimer.levelplayhelper"]` to a project's manifest and run the PlayMode tests with Android or iOS as the build target.

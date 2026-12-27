@@ -1,0 +1,30 @@
+{
+    "name": "Wagenheimer.LevelPlayHelper.Sentry",
+    "rootNamespace": "Wagenheimer.LevelPlayHelper",
+    "references": [
+        "Wagenheimer.LevelPlayHelper",
+        "io.sentry.unity.runtime"
+    ],
+    "includePlatforms": [
+        "Android",
+        "Editor",
+        "iOS"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "LEVELPLAYHELPER_HAS_SENTRY",
+        "!LEVELPLAYHELPER_DISABLE_SENTRY"
+    ],
+    "versionDefines": [
+        {
+            "name": "io.sentry.unity",
+            "expression": "4.0.0",
+            "define": "LEVELPLAYHELPER_HAS_SENTRY"
+        }
+    ],
+    "noEngineReferences": false
+}

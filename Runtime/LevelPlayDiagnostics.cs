@@ -179,6 +179,12 @@ namespace Wagenheimer.LevelPlayHelper
         /// <summary>Show requests for which the SDK never reported displayed / failed / closed in time.</summary>
         public int ShowTimeouts;
 
+        /// <summary>Loaded ads replaced because they waited too long to be shown.</summary>
+        public int StaleAdsReplaced;
+
+        /// <summary>True once the last requested show closed. A "displayed" that comes after it is ignored.</summary>
+        public bool ClosedSinceShow;
+
         /// <summary>Seconds until the next retry, or null when none is scheduled.</summary>
         public float? NextRetryInSeconds =>
             NextRetryAtUtc.HasValue

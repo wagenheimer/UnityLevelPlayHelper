@@ -28,6 +28,7 @@ A drop-in, production-ready manager for **Unity LevelPlay (Ads Mediation)**. Add
 - [Configuration Reference](#configuration-reference)
 - [API Reference](#api-reference)
 - [Events](#events)
+- [Reliability: retries and error reports](#reliability-retries-and-error-reports)
 - [Fallback Behavior (Rewarded Ads)](#fallback-behavior-rewarded-ads)
 - [Privacy & Consent (GDPR / CCPA / COPPA)](#privacy--consent-gdpr--ccpa--coppa)
 - [App Tracking Transparency (iOS)](#app-tracking-transparency-ios)
@@ -258,6 +259,8 @@ Selecting any `LevelPlayHelper` (or your custom subclass) in the Unity hierarchy
 | `adsConfig` | `AdsConfiguration` | — | Cadence intervals and reduction thresholds. |
 | `pauseGameAudioDuringAds` | bool | `true` | Pauses all game audio (`AudioListener.pause`) while an interstitial or rewarded ad is shown, then restores it. Banners are not affected. |
 | `consentConfig` | `ConsentConfiguration` | - | GDPR, CCPA/CPRA, and COPPA compliance flags. |
+| `maxAdAgeMinutes` | float | `55` | Replaces a loaded interstitial or rewarded ad nobody watched after this long, because networks refuse old ads. `0` = never. |
+| `checkConnectionWhenInitFails` | bool | `true` | When LevelPlay does not start, checks if the internet and the LevelPlay server answer, to report the real cause. See [Reliability](#reliability-retries-and-error-reports). |
 | `enableTestSuite` | bool | `false` | Launches on-device LevelPlay Test Suite after init. |
 | `enableDebugOverlay` | bool | `true` | Enables the runtime `F8` diagnostic overlay (needs `com.wagenheimer.debugkit`). |
 
@@ -269,6 +272,7 @@ Selecting any `LevelPlayHelper` (or your custom subclass) in the Unity hierarchy
 - `LevelPlayHelper.Instance`: Static singleton access.
 - `LevelPlayHelper.Instance.Initialize()`: Applies privacy settings and initializes the SDK.
 - `LevelPlayHelper.Instance.IsSdkInitialized`: True once initialization finishes.
+- `LevelPlayHelper.Instance.InitProblem` / `InitCallCount`: Likely cause of a stalled init and how many times `LevelPlay.Init()` was called.
 - `LevelPlayHelper.Instance.TrackingState`: ATT status read before init (`TrackingAuthorizationState`, `NotSupported` outside iOS). Read-only: `com.wagenheimer.tracking` asks.
 - `LevelPlayHelper.Instance.SetUserConsent(bool)`: Updates and persists GDPR consent in `PlayerPrefs`.
 
@@ -288,6 +292,7 @@ All events are **static**, allowing subscription from any system without holding
 
 ```csharp
 LevelPlayHelper.OnSdkInitialized      += config => { /* SDK ready */ };
+LevelPlayHelper.OnInitProblem         += report => { /* Did not start: report.Problem says why */ };
 LevelPlayHelper.OnInterstitialClosed  += () => { /* Resume gameplay */ };
 LevelPlayHelper.OnRewardedAdGranted   += () => { /* Reward granted */ };
 LevelPlayHelper.OnAdDisplayed         += format => { /* Pause game audio */ };
@@ -467,6 +472,45 @@ code or scene setup is needed. Remove any bootstrap of your own that calls Fireb
   manifest and the iOS Info.plist (the native SDK starts before Unity code runs).
 - The setup checklist (Privacy & consent) reports whether the package is installed, whether both config files exist and
   whether the opt-out define is set, and lists these platforms.
+
+---
+
+## Reliability: retries and error reports
+
+Works without any game code.
+
+**LevelPlay does not start.** The SDK gives no callback while its server is unreachable. The helper calls `LevelPlay.Init()`
+again after 30, 30, 60, 120, 240 and then every 300 seconds of play time, for the whole session, and right away when the
+network changes, the app resumes or the game calls `Initialize()`. At each wait it finds the cause:
+
+| `LevelPlayInitProblem` | Meaning | Reported as |
+|---|---|---|
+| `Offline` | Airplane mode or no signal | Log only |
+| `NoInternet` | Connected, but nothing answers (no data left, sign-in page) | Warning |
+| `AdServerBlocked` | The internet works and the LevelPlay server does not: ad-blocking DNS, VPN or firewall | Warning |
+| `AdServerError` | LevelPlay answers with a 5xx | Warning |
+| `SdkNotAnswering` / `SdkError` | Everything answers, the SDK does not start | Warning after 1 min, error after 4 min |
+| `InvalidConfiguration` | LevelPlay refused the App Key or the request (2010, 2110) | Error at once |
+| `NotChecked` | `checkConnectionWhenInitFails` is off | Warning |
+
+The check is up to four plain GET requests (`gstatic.com/generate_204`, Apple's success page as a fallback, and the root of
+`i-sdk.mediation.unity3d.com`). They carry no player data and run only after the consent gate. The addresses are static
+properties of `ConnectivityProbe`; the last one was found in the Android SDK 9.8.0, so review it after a major SDK update.
+
+**Sentry.** With `io.sentry.unity` 4+ installed, the cause goes to Sentry by itself: one warning per session, plus one error
+only for the causes marked above, grouped by cause, with the tags `ads.init_problem`, `ads.network`, `ads.levelplay` and
+`ads.init_error`. Define `LEVELPLAYHELPER_DISABLE_SENTRY` to turn it off. For another crash reporter, subscribe to
+`LevelPlayHelper.OnInitProblem`.
+
+**Old ads.** Ads older than `maxAdAgeMinutes` are replaced while no ad is on screen, and on resume. If a rewarded ad still
+turns out to be expired when the player taps, the helper loads another, keeps "Loading ad..." on for up to 8 seconds and shows
+it. It raises `OnAdDisplayFailed` (and logs an error) only if that fails. An expired interstitial is replaced for the next time.
+
+**Late rewards.** `OnAdRewarded` can come after `OnAdClosed`. When a rewarded ad closes without a reward, `OnAdClosed` waits
+up to 1 second for it, and a reward that comes later still (10 s, or 5 min after a show timeout) is paid through the same callback.
+So do not give a consolation prize when `OnAdDisplayFailed` says `"show timeout"`: the ad may still appear and pay.
+
+**Loads.** After ten quick retries a format goes on every ~5 minutes instead of stopping, and starts over when the network changes.
 
 ---
 
