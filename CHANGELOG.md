@@ -34,7 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A rewarded request made inside `OnAdDisplayFailed` lost its callback.
 - "Displayed" arriving after "closed" muted the game for up to 2 minutes.
 - Time in the background counted as waiting for the SDK, and two init watchdogs could overlap and mark a fresh attempt as stalled.
-- A double tap on a rewarded button dropped the reward, and slow loading was reported as "No ConsentGate found" (5770e2e).
+- A double tap on a rewarded button dropped the reward (5770e2e).
+
+## [3.10.1] - 2026-12-27
+
+### Fixed
+- missing ConsentGate check counts only foreground play time (#2)
 
 ## [3.10.0] - 2026-12-22
 

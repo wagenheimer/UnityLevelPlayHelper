@@ -170,20 +170,24 @@ namespace Wagenheimer.LevelPlayHelper
                 Instance = null;
         }
 
+        /// <summary>Longest frame counted as play time, so a stall or a return from the background is not.</summary>
+        private const float MaxCountedFrameSeconds = 0.5f;
+
         private bool _validated;
         private float _playableFor;
 
         private void Update()
         {
-            // Only time outside loading counts, and a long freeze counts as one frame: on a slow device the game
-            // may still be loading 20 s after boot, before it had a chance to create the ConsentGate.
+            // Only time on a usable screen counts: with the app in the background (for example under the Play Games
+            // sign-in) or still loading, the game has had no chance to create the gate yet.
             if (!_validated && !AppModalState.IsScreenBusy)
-                _playableFor += Mathf.Min(Time.unscaledDeltaTime, 0.25f);
-
-            if (!_validated && _playableFor > StartupSequence.MissingGateReportSeconds)
             {
-                _validated = true;
-                StartupSequence.ValidateRuntime();
+                _playableFor += Mathf.Min(Time.unscaledDeltaTime, MaxCountedFrameSeconds);
+                if (_playableFor > StartupSequence.MissingGateReportSeconds)
+                {
+                    _validated = true;
+                    StartupSequence.ValidateRuntime();
+                }
             }
 
             if (_current != null)
