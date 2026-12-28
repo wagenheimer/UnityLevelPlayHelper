@@ -5,15 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.11.0] - 2026-12-28
-
-### Added
-- keep trying to start LevelPlay, report why it stalls and recover expired ads
-
-### Fixed
-- keep the reward on a double tap and stop reporting device-side ad init stalls as errors
-
 ## [Unreleased]
+
+## [3.11.0] - 2026-12-28
 
 ### Added
 - **LevelPlay init never gives up**: `LevelPlay.Init()` is called again after growing waits (30 s up to 5 min of play time) for the
